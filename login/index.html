@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — SchoolSync</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="auth-body">
+  <div class="auth-shell">
+    <a href="../" class="brand auth-brand">
+      <img src="../assets/icon.svg" alt="SchoolSync" width="36" height="36">
+      <span>SchoolSync</span>
+    </a>
+
+    <div class="auth-card">
+      <h1>Sign In to Portal</h1>
+      <p class="muted">Select your role to continue. Accounts are strictly role-verified.</p>
+
+      <div class="role-tabs" id="loginRoleTabs" role="tablist">
+        <button type="button" class="role-tab active" data-role="student">Student</button>
+        <button type="button" class="role-tab" data-role="teacher">Teacher</button>
+        <button type="button" class="role-tab" data-role="parent">Parent</button>
+        <button type="button" class="role-tab" data-role="admin">Admin</button>
+      </div>
+
+      <div id="loginAlert" class="alert" hidden></div>
+
+      <form id="loginForm" class="form-stack">
+        <div class="field">
+          <label for="loginEmail">Email Address</label>
+          <input type="email" id="loginEmail" required autocomplete="email" placeholder="you@school.edu">
+        </div>
+        <div class="field">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Enter your password">
+        </div>
+        <div class="row-between">
+          <span id="roleHint" class="small muted">Logging in as <strong>Student</strong></span>
+          <a href="../forgot-password/" class="link small">Forgot password?</a>
+        </div>
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-full">Sign In as Student</button>
+      </form>
+
+      <div class="divider"><span>or</span></div>
+
+      <button type="button" id="googleLoginBtn" class="btn btn-outline btn-full">Continue with Google</button>
+
+      <p class="auth-foot">
+        New Student, Parent, or Invited Teacher? <a href="../signup/" class="link">Create / Activate Account</a>
+      </p>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { redirectIfAuthenticated, signInWithRole, signInWithGoogle } from '../js/auth.js';
+    import { routeUrl, ROLE_LABELS, isSupabaseConfigured } from '../js/config.js';
+
+    initTheme();
+    redirectIfAuthenticated();
+
+    let selectedRole = 'student';
+    const alertBox = document.getElementById('loginAlert');
+    const loginBtn = document.getElementById('loginBtn');
+    const roleHint = document.getElementById('roleHint');
+
+    if (!isSupabaseConfigured()) {
+      showAlert(alertBox, 'Supabase is not configured yet. Add your URL and Anon Key in .env and run node build-env.mjs.', 'warning');
+    }
+
+    document.querySelectorAll('#loginRoleTabs .role-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#loginRoleTabs .role-tab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedRole = btn.dataset.role;
+        const label = ROLE_LABELS[selectedRole] || selectedRole;
+        loginBtn.textContent = `Sign In as ${label}`;
+        roleHint.innerHTML = `Logging in as <strong>${label}</strong>`;
+        hideAlert(alertBox);
+      });
+    });
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideAlert(alertBox);
+      setButtonLoading(loginBtn, true, 'Verifying role...');
+      try {
+        await signInWithRole(
+          document.getElementById('loginEmail').value,
+          document.getElementById('loginPassword').value,
+          selectedRole
+        );
+        window.location.replace(routeUrl('dashboard/'));
+      } catch (err) {
+        showAlert(alertBox, err.message || 'Login failed.', 'error');
+        setButtonLoading(loginBtn, false);
+        loginBtn.textContent = `Sign In as ${ROLE_LABELS[selectedRole]}`;
+      }
+    });
+
+    document.getElementById('googleLoginBtn').addEventListener('click', async () => {
+      hideAlert(alertBox);
+      try {
+        await signInWithGoogle();
+      } catch (err) {
+        showAlert(alertBox, err.message || 'Google Sign-In failed.', 'error');
+      }
+    });
+  </script>
+</body>
+</html>

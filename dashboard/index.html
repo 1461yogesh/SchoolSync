@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — SchoolSync</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="dash-layout">
+    <aside class="sidebar">
+      <a href="../" class="brand">
+        <img src="../assets/icon.svg" alt="SchoolSync" width="32" height="32">
+        <span>SchoolSync</span>
+      </a>
+
+      <div class="user-chip">
+        <div id="userName" class="user-chip-name">Loading...</div>
+        <div id="userEmail" class="user-chip-email"></div>
+        <span id="userRoleBadge" class="badge badge-neutral">...</span>
+      </div>
+
+      <nav class="nav-menu" id="navMenu">
+        <button type="button" class="nav-item active" data-view="overview">Overview</button>
+        <button type="button" class="nav-item" data-view="students" id="navStudents">Students</button>
+        <button type="button" class="nav-item" data-view="fees">Fees &amp; Receipts</button>
+        <button type="button" class="nav-item" data-view="attendance">Attendance</button>
+        <button type="button" class="nav-item" data-view="marks">Marks &amp; Report Card</button>
+        <button type="button" class="nav-item" data-view="notices">Notices &amp; Remarks</button>
+        <button type="button" class="nav-item" data-view="admin" id="navAdmin" hidden>Admin Control</button>
+        <button type="button" class="nav-item" data-view="settings">Account &amp; Settings</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button type="button" id="themeToggle" class="btn btn-outline btn-sm btn-full">Toggle Light / Dark</button>
+        <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm btn-full">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="dash-main">
+      <div class="dash-head">
+        <div>
+          <h1 id="viewTitle">Overview</h1>
+          <p id="viewSubtitle" class="muted small">Welcome to SchoolSync Portal</p>
+        </div>
+        <div class="row-gap">
+          <button type="button" id="refreshBtn" class="btn btn-outline btn-sm">Refresh Data</button>
+        </div>
+      </div>
+
+      <!-- 1. OVERVIEW -->
+      <section id="view-overview" class="panel">
+        <div id="kpiRow" class="kpi-row"></div>
+        <div id="parentLinkCard" class="card" hidden>
+          <h3>Link Your Child's Student Profile</h3>
+          <p class="muted small">Enter your child's Roll Number and Parent Link Code (e.g., <code>PAR-XXXX1234</code>) provided by the school or student.</p>
+          <form id="parentLinkForm" class="grid-3">
+            <div class="field">
+              <label for="linkRoll">Student Roll Number</label>
+              <input type="text" id="linkRoll" required placeholder="SCH-2026-101">
+            </div>
+            <div class="field">
+              <label for="linkCode">Parent Link Code</label>
+              <input type="text" id="linkCode" required placeholder="PAR-XXXXXXXX">
+            </div>
+            <div class="field" style="justify-content: flex-end;">
+              <button type="submit" id="linkBtn" class="btn btn-primary">Link Child</button>
+            </div>
+          </form>
+        </div>
+        <div id="overviewDetailCard" class="card"></div>
+      </section>
+
+      <!-- 2. STUDENTS (Admin & Teacher) -->
+      <section id="view-students" class="panel" hidden>
+        <div class="card">
+          <div class="row-between">
+            <div class="row-gap">
+              <input type="search" id="studentSearch" placeholder="Search name, roll, or guardian..." style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+              <select id="studentClassFilter" style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+                <option value="">All Classes</option>
+              </select>
+            </div>
+            <button type="button" id="openAddStudentBtn" class="btn btn-primary btn-sm">+ Add Student</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Roll No</th>
+                <th>Student Name</th>
+                <th>Class / Sec</th>
+                <th>Guardian &amp; Phone</th>
+                <th>Parent Link Code</th>
+                <th>Fee Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="studentsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. FEES & RECEIPTS -->
+      <section id="view-fees" class="panel" hidden>
+        <div id="feeStaffControls" class="grid-2" hidden>
+          <div class="card">
+            <h3>Set / Update Student Total Fee</h3>
+            <form id="setFeeForm" class="form-stack">
+              <div class="field">
+                <label for="feeStudentSelect">Student</label>
+                <select id="feeStudentSelect" required></select>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="feeTotalInput">Total Annual Fee (&#8377;)</label>
+                  <input type="number" id="feeTotalInput" min="0" step="1" required placeholder="24000">
+                </div>
+                <div class="field">
+                  <label for="feeDueInput">Due Date</label>
+                  <input type="date" id="feeDueInput">
+                </div>
+              </div>
+              <button type="submit" id="setFeeBtn" class="btn btn-outline">Save Fee Structure</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Record Fee Payment</h3>
+            <form id="recordPaymentForm" class="form-stack">
+              <div class="field">
+                <label for="payStudentSelect">Student</label>
+                <select id="payStudentSelect" required></select>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="payAmountInput">Amount Paid (&#8377;)</label>
+                  <input type="number" id="payAmountInput" min="1" step="1" required placeholder="6000">
+                </div>
+                <div class="field">
+                  <label for="payModeSelect">Payment Mode</label>
+                  <select id="payModeSelect" required></select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="payRemarksInput">Remarks (optional)</label>
+                <input type="text" id="payRemarksInput" placeholder="Term 1 tuition fee">
+              </div>
+              <button type="submit" id="recordPayBtn" class="btn btn-primary">Record Payment &amp; Issue Receipt</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Fee Summary</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Class</th>
+                  <th>Total Fee</th>
+                  <th>Paid</th>
+                  <th>Pending</th>
+                  <th>Due Date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="feeSummaryBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Payment History &amp; Receipts</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Receipt No</th>
+                  <th>Date</th>
+                  <th>Student</th>
+                  <th>Amount</th>
+                  <th>Mode</th>
+                  <th>Remarks</th>
+                  <th>Receipt</th>
+                </tr>
+              </thead>
+              <tbody id="feePaymentsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. ATTENDANCE -->
+      <section id="view-attendance" class="panel" hidden>
+        <div id="attStaffCard" class="card" hidden>
+          <h3>Mark Daily Class Attendance</h3>
+          <div class="grid-3" style="margin-bottom:14px;">
+            <div class="field">
+              <label for="attDateInput">Date</label>
+              <input type="date" id="attDateInput">
+            </div>
+            <div class="field">
+              <label for="attClassSelect">Class</label>
+              <select id="attClassSelect"></select>
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <button type="button" id="saveAttBtn" class="btn btn-primary">Save Attendance</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Roll No</th><th>Student</th><th>Status</th></tr>
+              </thead>
+              <tbody id="attMarkBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Attendance Records</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Date</th><th>Student</th><th>Class</th><th>Status</th></tr>
+              </thead>
+              <tbody id="attHistoryBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. MARKS & REPORT CARD -->
+      <section id="view-marks" class="panel" hidden>
+        <div id="marksStaffCard" class="card" hidden>
+          <h3>Add Exam Marks</h3>
+          <form id="addMarkForm" class="form-stack">
+            <div class="grid-3">
+              <div class="field">
+                <label for="markStudentSelect">Student</label>
+                <select id="markStudentSelect" required></select>
+              </div>
+              <div class="field">
+                <label for="markExamInput">Exam Name</label>
+                <input type="text" id="markExamInput" required placeholder="Half-Yearly 2026">
+              </div>
+              <div class="field">
+                <label for="markSubjectInput">Subject</label>
+                <input type="text" id="markSubjectInput" required placeholder="Mathematics">
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label for="markObtainedInput">Marks Obtained</label>
+                <input type="number" id="markObtainedInput" min="0" step="0.5" required placeholder="88">
+              </div>
+              <div class="field">
+                <label for="markMaxInput">Max Marks</label>
+                <input type="number" id="markMaxInput" min="1" step="1" value="100" required>
+              </div>
+              <div class="field">
+                <label for="markRemarksInput">Remarks</label>
+                <input type="text" id="markRemarksInput" placeholder="Excellent">
+              </div>
+            </div>
+            <button type="submit" id="addMarkBtn" class="btn btn-primary" style="align-self:flex-start;">Save Marks</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom:12px;">
+            <h3 style="margin:0;">Exam Marks &amp; Report Cards</h3>
+            <div class="row-gap">
+              <select id="reportCardStudentSelect" style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);"></select>
+              <button type="button" id="printReportCardBtn" class="btn btn-outline btn-sm">Print Report Card</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Student</th><th>Exam</th><th>Subject</th><th>Score</th><th>% / Grade</th><th>Remarks</th><th>Action</th></tr>
+              </thead>
+              <tbody id="marksTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. NOTICES & REMARKS -->
+      <section id="view-notices" class="panel" hidden>
+        <div id="noticeStaffCard" class="card" hidden>
+          <h3>Post School Notice / Teacher Remark</h3>
+          <form id="noticeForm" class="form-stack">
+            <div class="grid-2">
+              <div class="field">
+                <label for="noticeTitle">Title</label>
+                <input type="text" id="noticeTitle" required placeholder="e.g., Winter Exam Timetable">
+              </div>
+              <div class="field">
+                <label for="noticeTargetClass">Target Class</label>
+                <select id="noticeTargetClass">
+                  <option value="ALL">All Classes (School-Wide)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="noticeBody">Message</label>
+              <textarea id="noticeBody" rows="3" required placeholder="Write notice or student remark..."></textarea>
+            </div>
+            <button type="submit" id="postNoticeBtn" class="btn btn-primary" style="align-self:flex-start;">Publish Notice</button>
+          </form>
+        </div>
+
+        <div id="noticesList" class="panel"></div>
+      </section>
+
+      <!-- 7. ADMIN CONTROL (Single Admin ONLY) -->
+      <section id="view-admin" class="panel" hidden>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Pre-Approved Teacher Emails</h3>
+            <p class="muted small">Any teacher signing up or logging in with an approved email is automatically granted the Teacher role.</p>
+            <form id="approveTeacherForm" class="form-stack" style="margin-bottom:14px;">
+              <div class="field">
+                <label for="appTeachEmail">Teacher Email</label>
+                <input type="email" id="appTeachEmail" required placeholder="teacher@school.edu">
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="appTeachName">Full Name</label>
+                  <input type="text" id="appTeachName" placeholder="Meera Nair">
+                </div>
+                <div class="field">
+                  <label for="appTeachSubject">Subject</label>
+                  <input type="text" id="appTeachSubject" placeholder="Physics">
+                </div>
+              </div>
+              <button type="submit" id="approveTeacherBtn" class="btn btn-primary btn-sm">Add Pre-Approved Email</button>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Email</th><th>Subject</th><th>Status</th><th></th></tr></thead>
+                <tbody id="approvedTeachersBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Secret Teacher Invite Codes</h3>
+            <p class="muted small">Generate one-time secret codes (<code>TCH-XXXX-XXXX</code>) for teachers to activate their accounts.</p>
+            <form id="inviteCodeForm" class="form-stack" style="margin-bottom:14px;">
+              <div class="grid-2">
+                <div class="field">
+                  <label for="invCodeInput">Invite Code</label>
+                  <input type="text" id="invCodeInput" required placeholder="TCH-XXXX-XXXX">
+                </div>
+                <div class="field">
+                  <label for="invLabelInput">Label / Note</label>
+                  <input type="text" id="invLabelInput" placeholder="Math Dept Teacher">
+                </div>
+              </div>
+              <div class="row-gap">
+                <button type="button" id="genCodeBtn" class="btn btn-outline btn-sm">Generate Random Code</button>
+                <button type="submit" id="createCodeBtn" class="btn btn-primary btn-sm">Save Invite Code</button>
+              </div>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Code</th><th>Label</th><th>Status</th><th></th></tr></thead>
+                <tbody id="inviteCodesBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Registered Users &amp; Roles</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Audit Activity Logs</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Time</th><th>Role</th><th>Action</th><th>Details</th></tr></thead>
+              <tbody id="logsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. ACCOUNT & SETTINGS -->
+      <section id="view-settings" class="panel" hidden>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Change Password</h3>
+            <form id="changePassForm" class="form-stack">
+              <div class="field">
+                <label for="newPassInput">New Password (min 8 chars)</label>
+                <input type="password" id="newPassInput" required minlength="8">
+              </div>
+              <button type="submit" id="changePassBtn" class="btn btn-primary btn-sm">Update Password</button>
+            </form>
+          </div>
+
+          <div class="card" id="claimTeacherCard">
+            <h3>Activate Teacher Role with Invite Code</h3>
+            <p class="muted small">Have a one-time secret code from your School Admin? Enter it below to upgrade your account to Teacher.</p>
+            <form id="claimTeacherForm" class="form-stack">
+              <div class="field">
+                <label for="claimCodeInput">Secret Invite Code</label>
+                <input type="text" id="claimCodeInput" required placeholder="TCH-XXXX-XXXX">
+              </div>
+              <button type="submit" id="claimCodeBtn" class="btn btn-outline btn-sm">Activate Teacher Role</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card" id="initialAdminCard">
+          <h3>First-Time School Admin Setup</h3>
+          <p class="muted small">If this is a brand-new SchoolSync deployment with <strong>zero</strong> Admin accounts yet, click below to claim the single Admin role. Once claimed, this is permanently locked at the database level.</p>
+          <button type="button" id="claimAdminBtn" class="btn btn-outline btn-sm">Claim Single Admin Role</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ADD / EDIT STUDENT MODAL -->
+  <div id="studentModalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="studentModalTitle">Add Student</h2>
+        <button type="button" id="closeStudentModal" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+      <form id="studentModalForm" class="form-stack">
+        <input type="hidden" id="smId">
+        <div class="grid-2">
+          <div class="field"><label for="smName">Full Name</label><input type="text" id="smName" required></div>
+          <div class="field"><label for="smRoll">Roll / Admission No.</label><input type="text" id="smRoll" required></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="smClass">Class</label><select id="smClass" required></select></div>
+          <div class="field"><label for="smSection">Section</label><select id="smSection" required></select></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="smEmail">Student Email</label><input type="email" id="smEmail" required></div>
+          <div class="field"><label for="smTotalFee">Annual Fee (&#8377;)</label><input type="number" id="smTotalFee" min="0" value="0"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="smGuardian">Guardian Name</label><input type="text" id="smGuardian"></div>
+          <div class="field"><label for="smPhone">Parent Phone</label><input type="tel" id="smPhone"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="smDob">Date of Birth</label><input type="date" id="smDob"></div>
+          <div class="field"><label for="smBlood">Blood Group</label><input type="text" id="smBlood" placeholder="O+"></div>
+        </div>
+        <div class="field"><label for="smAddress">Address</label><input type="text" id="smAddress"></div>
+        <button type="submit" id="smSaveBtn" class="btn btn-primary btn-full">Save Student</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- PRINT PREVIEW MODAL (Receipt / Report Card) -->
+  <div id="printModalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal" style="max-width:680px;">
+      <div class="modal-head no-print">
+        <h2 id="printModalTitle">Document Preview</h2>
+        <div class="row-gap">
+          <button type="button" id="doPrintBtn" class="btn btn-primary btn-sm">Print / Save PDF</button>
+          <button type="button" id="closePrintModal" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+      </div>
+      <div id="printSheetBody" class="print-sheet"></div>
+    </div>
+  </div>
+
+  <script type="module" src="../js/dashboard.js"></script>
+</body>
+</html>

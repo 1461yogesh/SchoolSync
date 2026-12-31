@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Forgot Password — SchoolSync</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="auth-body">
+  <div class="auth-shell">
+    <a href="../" class="brand auth-brand">
+      <img src="../assets/icon.svg" alt="SchoolSync" width="36" height="36">
+      <span>SchoolSync</span>
+    </a>
+    <div class="auth-card">
+      <h1>Reset Password</h1>
+      <p class="muted">Enter your registered email and we'll send you a secure password reset link.</p>
+      <div id="fpAlert" class="alert" hidden></div>
+      <form id="fpForm" class="form-stack">
+        <div class="field">
+          <label for="fpEmail">Email Address</label>
+          <input type="email" id="fpEmail" required placeholder="you@school.edu">
+        </div>
+        <button type="submit" id="fpBtn" class="btn btn-primary btn-full">Send Reset Link</button>
+      </form>
+      <p class="auth-foot"><a href="../login/" class="link">&larr; Back to Login</a></p>
+    </div>
+  </div>
+  <script type="module">
+    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { sendPasswordReset } from '../js/auth.js';
+    initTheme();
+    const alertBox = document.getElementById('fpAlert');
+    const btn = document.getElementById('fpBtn');
+    document.getElementById('fpForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideAlert(alertBox);
+      setButtonLoading(btn, true, 'Sending...');
+      try {
+        await sendPasswordReset(document.getElementById('fpEmail').value);
+        showAlert(alertBox, 'Password reset email sent! Check your inbox and spam folder.', 'success');
+      } catch (err) {
+        showAlert(alertBox, err.message || 'Could not send reset email.', 'error');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+  </script>
+</body>
+</html>

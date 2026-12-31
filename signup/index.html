@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Account — SchoolSync</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="auth-body">
+  <div class="auth-shell auth-shell-wide">
+    <a href="../" class="brand auth-brand">
+      <img src="../assets/icon.svg" alt="SchoolSync" width="36" height="36">
+      <span>SchoolSync</span>
+    </a>
+
+    <div class="auth-card">
+      <h1>Create / Activate Account</h1>
+      <p class="muted">Students &amp; Parents can self-register. Teachers require an Admin Invite Code or Pre-Approved Email. Admin signup is locked.</p>
+
+      <div class="role-tabs" id="signupRoleTabs" role="tablist">
+        <button type="button" class="role-tab active" data-tab="student">Student Signup</button>
+        <button type="button" class="role-tab" data-tab="parent">Parent Signup</button>
+        <button type="button" class="role-tab" data-tab="teacher">Teacher Activation</button>
+      </div>
+
+      <div id="signupAlert" class="alert" hidden></div>
+
+      <!-- STUDENT SIGNUP -->
+      <form id="studentSignupForm" class="form-stack">
+        <div class="grid-2">
+          <div class="field">
+            <label for="stName">Full Name</label>
+            <input type="text" id="stName" required placeholder="e.g., Aarav Sharma">
+          </div>
+          <div class="field">
+            <label for="stRoll">Roll / Admission No.</label>
+            <input type="text" id="stRoll" required placeholder="e.g., SCH-2026-101">
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="stClass">Class</label>
+            <select id="stClass" required></select>
+          </div>
+          <div class="field">
+            <label for="stSection">Section</label>
+            <select id="stSection" required></select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="stGuardian">Guardian / Parent Name</label>
+            <input type="text" id="stGuardian" placeholder="e.g., Rajesh Sharma">
+          </div>
+          <div class="field">
+            <label for="stPhone">Parent Phone</label>
+            <input type="tel" id="stPhone" placeholder="+91 98765 43210">
+          </div>
+        </div>
+        <div class="field">
+          <label for="stEmail">Email Address</label>
+          <input type="email" id="stEmail" required placeholder="student@school.edu">
+        </div>
+        <div class="field">
+          <label for="stPassword">Password (min 8 chars)</label>
+          <input type="password" id="stPassword" required minlength="8" placeholder="Create a strong password">
+        </div>
+        <button type="submit" id="stSubmitBtn" class="btn btn-primary btn-full">Create Student Account</button>
+      </form>
+
+      <!-- PARENT SIGNUP -->
+      <form id="parentSignupForm" class="form-stack" hidden>
+        <div class="field">
+          <label for="paName">Parent / Guardian Full Name</label>
+          <input type="text" id="paName" required placeholder="e.g., Sunita Verma">
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="paEmail">Email Address</label>
+            <input type="email" id="paEmail" required placeholder="parent@example.com">
+          </div>
+          <div class="field">
+            <label for="paPhone">Phone Number</label>
+            <input type="tel" id="paPhone" placeholder="+91 98765 43210">
+          </div>
+        </div>
+        <div class="field">
+          <label for="paPassword">Password (min 8 chars)</label>
+          <input type="password" id="paPassword" required minlength="8" placeholder="Create a strong password">
+        </div>
+        <p class="small muted">After login, enter your child's <strong>Roll Number + Parent Link Code</strong> to view their attendance, marks, and fee status.</p>
+        <button type="submit" id="paSubmitBtn" class="btn btn-primary btn-full">Create Parent Account</button>
+      </form>
+
+      <!-- TEACHER ACTIVATION (Pre-Approved Email OR Secret Invite Code) -->
+      <form id="teacherSignupForm" class="form-stack" hidden>
+        <div class="callout-info">
+          <strong>Teacher Verification Required:</strong> Either use an email already added by the School Admin in <em>Pre-Approved Teachers</em>, OR enter a one-time <em>Secret Invite Code</em> (e.g., <code>TCH-XXXX-XXXX</code>).
+        </div>
+        <div class="field">
+          <label for="tcName">Teacher Full Name</label>
+          <input type="text" id="tcName" required placeholder="e.g., Meera Nair">
+        </div>
+        <div class="field">
+          <label for="tcEmail">Teacher Email</label>
+          <input type="email" id="tcEmail" required placeholder="teacher@school.edu">
+        </div>
+        <div class="field">
+          <label for="tcCode">Secret Invite Code <span class="muted">(optional if your email is pre-approved)</span></label>
+          <input type="text" id="tcCode" placeholder="TCH-XXXX-XXXX">
+        </div>
+        <div class="field">
+          <label for="tcPassword">Password (min 8 chars)</label>
+          <input type="password" id="tcPassword" required minlength="8" placeholder="Create a strong password">
+        </div>
+        <button type="submit" id="tcSubmitBtn" class="btn btn-primary btn-full">Activate Teacher Account</button>
+      </form>
+
+      <p class="auth-foot">
+        Already have an account? <a href="../login/" class="link">Sign In</a>
+      </p>
+    </div>
+  </div>
+
+  <script type="module">
+    import { SCHOOL_CLASSES, SCHOOL_SECTIONS, routeUrl } from '../js/config.js';
+    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { redirectIfAuthenticated, signUpStudent, signUpParent, signUpTeacher } from '../js/auth.js';
+
+    initTheme();
+    redirectIfAuthenticated();
+
+    const stClass = document.getElementById('stClass');
+    const stSection = document.getElementById('stSection');
+    SCHOOL_CLASSES.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      stClass.appendChild(opt);
+    });
+    SCHOOL_SECTIONS.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = `Section ${s}`;
+      stSection.appendChild(opt);
+    });
+
+    const alertBox = document.getElementById('signupAlert');
+    const forms = {
+      student: document.getElementById('studentSignupForm'),
+      parent: document.getElementById('parentSignupForm'),
+      teacher: document.getElementById('teacherSignupForm'),
+    };
+
+    document.querySelectorAll('#signupRoleTabs .role-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#signupRoleTabs .role-tab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const target = btn.dataset.tab;
+        Object.entries(forms).forEach(([k, f]) => { f.hidden = k !== target; });
+        hideAlert(alertBox);
+      });
+    });
+
+    forms.student.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideAlert(alertBox);
+      const btn = document.getElementById('stSubmitBtn');
+      setButtonLoading(btn, true, 'Creating Student Account...');
+      try {
+        const res = await signUpStudent({
+          fullName: document.getElementById('stName').value,
+          rollNumber: document.getElementById('stRoll').value,
+          studentClass: stClass.value,
+          section: stSection.value,
+          guardianName: document.getElementById('stGuardian').value,
+          parentPhone: document.getElementById('stPhone').value,
+          email: document.getElementById('stEmail').value,
+          password: document.getElementById('stPassword').value,
+        });
+        if (res.session) {
+          window.location.replace(routeUrl('dashboard/'));
+        } else {
+          showAlert(alertBox, 'Student account created! Check your email to verify, then sign in.', 'success');
+          forms.student.reset();
+        }
+      } catch (err) {
+        showAlert(alertBox, err.message || 'Signup failed.', 'error');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+
+    forms.parent.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideAlert(alertBox);
+      const btn = document.getElementById('paSubmitBtn');
+      setButtonLoading(btn, true, 'Creating Parent Account...');
+      try {
+        const res = await signUpParent({
+          fullName: document.getElementById('paName').value,
+          email: document.getElementById('paEmail').value,
+          phone: document.getElementById('paPhone').value,
+          password: document.getElementById('paPassword').value,
+        });
+        if (res.session) {
+          window.location.replace(routeUrl('dashboard/'));
+        } else {
+          showAlert(alertBox, 'Parent account created! Check your email to verify, then sign in.', 'success');
+          forms.parent.reset();
+        }
+      } catch (err) {
+        showAlert(alertBox, err.message || 'Signup failed.', 'error');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+
+    forms.teacher.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideAlert(alertBox);
+      const btn = document.getElementById('tcSubmitBtn');
+      setButtonLoading(btn, true, 'Verifying & Activating...');
+      try {
+        const res = await signUpTeacher({
+          fullName: document.getElementById('tcName').value,
+          email: document.getElementById('tcEmail').value,
+          password: document.getElementById('tcPassword').value,
+          inviteCode: document.getElementById('tcCode').value,
+        });
+        if (res.session) {
+          window.location.replace(routeUrl('dashboard/'));
+        } else {
+          showAlert(alertBox, 'Account created! Verify your email and sign in via the Teacher tab.', 'success');
+          forms.teacher.reset();
+        }
+      } catch (err) {
+        showAlert(alertBox, err.message || 'Teacher activation failed.', 'error');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+  </script>
+</body>
+</html>

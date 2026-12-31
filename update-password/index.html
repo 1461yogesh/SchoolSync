@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Update Password — SchoolSync</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="auth-body">
+  <div class="auth-shell">
+    <a href="../" class="brand auth-brand">
+      <img src="../assets/icon.svg" alt="SchoolSync" width="36" height="36">
+      <span>SchoolSync</span>
+    </a>
+    <div class="auth-card">
+      <h1>Set New Password</h1>
+      <p class="muted">Choose a strong new password (at least 8 characters).</p>
+      <div id="upAlert" class="alert" hidden></div>
+      <form id="upForm" class="form-stack">
+        <div class="field">
+          <label for="upPass">New Password</label>
+          <input type="password" id="upPass" required minlength="8" placeholder="New password">
+        </div>
+        <div class="field">
+          <label for="upConfirm">Confirm New Password</label>
+          <input type="password" id="upConfirm" required minlength="8" placeholder="Confirm password">
+        </div>
+        <button type="submit" id="upBtn" class="btn btn-primary btn-full">Update Password</button>
+      </form>
+      <p class="auth-foot"><a href="../login/" class="link">&larr; Back to Login</a></p>
+    </div>
+  </div>
+  <script type="module">
+    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { updateUserPassword } from '../js/auth.js';
+    import { routeUrl } from '../js/config.js';
+    initTheme();
+    const alertBox = document.getElementById('upAlert');
+    const btn = document.getElementById('upBtn');
+    document.getElementById('upForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideAlert(alertBox);
+      const p1 = document.getElementById('upPass').value;
+      const p2 = document.getElementById('upConfirm').value;
+      if (p1 !== p2) {
+        showAlert(alertBox, 'Passwords do not match.', 'error');
+        return;
+      }
+      setButtonLoading(btn, true, 'Updating...');
+      try {
+        await updateUserPassword(p1);
+        showAlert(alertBox, 'Password updated successfully! Redirecting to login...', 'success');
+        setTimeout(() => window.location.replace(routeUrl('login/')), 1400);
+      } catch (err) {
+        showAlert(alertBox, err.message || 'Password update failed.', 'error');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+  </script>
+</body>
+</html>
