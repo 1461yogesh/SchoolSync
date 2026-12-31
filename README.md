@@ -1,50 +1,64 @@
-# SchoolSync v1.0 — Role-Based School Management System
+![SchoolSync project banner](assets/project-banner.svg)
 
-A zero-build, production-ready **School Management System (School ERP)** built with **HTML5, CSS3, Vanilla JavaScript (ES Modules)**, and **Supabase (Auth + PostgreSQL RLS)**. Designed for schools (Nursery–Class 12, Sections A–D) with strict 4-role access control, automated fee tracking & printable receipts, daily attendance, exam marks & report cards, notices, and one-click Vercel deployment.
+<div align="center">
+  <h1>🏫 SchoolSync</h1>
+  <p><strong>A role-based School Management System (School ERP) with fee tracking, attendance, marks, and printable reports.</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/Frontend-HTML%20%7C%20CSS%20%7C%20JavaScript-E34F26?style=for-the-badge" alt="HTML CSS JavaScript" />
+    <img src="https://img.shields.io/badge/Backend-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
+    <img src="https://img.shields.io/badge/Version-1.0-8B5CF6?style=for-the-badge" alt="Version 1.0" />
+  </p>
+</div>
 
-## Key Features
+---
 
-- **4 Strict Role-Based Portals**
-  - **Single Admin (`admin`)**: Enforced at the PostgreSQL level via a unique partial index (`idx_profiles_single_admin`) so only **one Admin** can ever exist. Controls Pre-Approved Teacher Emails, one-time Secret Teacher Invite Codes (`TCH-XXXX-XXXX`), users, fees, notices, and append-only audit logs.
-  - **Teacher (`teacher`)**: Protected against unauthorized public signups. Teachers onboard exclusively via an Admin-issued **Secret Invite Code** or a **Pre-Approved Email**. Manage Class & Section student records, record fee payments & structures, mark daily attendance, upload exam marks, and publish class notices.
-  - **Student (`student`)**: Self-registers on `/signup/` with role strictly locked to `student` in the database trigger. Views personal profile, Class & Section, Attendance %, Exam Marks, Printable Report Card, Paid/Pending Fee Status, Notices, and auto-generated **Parent Link Code**.
-  - **Parent (`parent`)**: Self-registers and links securely to one or more children using **Roll Number + Parent Link Code** (`PAR-XXXXXXXX`). Read-only portal for monitoring child attendance, exam grades, pending fee balances, printable fee receipts, and teacher remarks.
-- **Fee Management & Printable Receipts**: Tracks Total Annual Fee, Paid Amount, auto-calculated Pending Balance, Due Date, and Status (`Paid`, `Partial`, `Pending`, `Overdue`). Both **Admin** and **Teachers** can update fee structures and record payments (`Cash`, `UPI`, `Bank Transfer`, `Card`, `Cheque`) with automatic receipt numbers (`RCP-YYYYMMDD-XXXXX`) and 1-click printable receipts.
-- **Daily Attendance Tracker**: Class-wise batch marking (`Present`, `Absent`, `Late`) by date with live Attendance % on Student and Parent dashboards.
-- **Exam Marks & Printable Report Cards**: Subject-wise exam scoring, automatic percentage and grade calculation (`A+` to `F`), and 1-click printable academic report cards.
-- **Notices & Teacher Remarks**: School-wide announcements (Admin) and class-specific notices/remarks (Teacher).
-- **Complete Auth Suite**: Role-verified Login tabs (`Student | Teacher | Parent | Admin`), Email/Password, Google OAuth, Forgot Password, Update Password, and Light/Dark theme toggle.
-- **Zero-Dependency `.env` & Vercel Ready**: Clean extensionless routes (`/`, `/login/`, `/signup/`, `/forgot-password/`, `/update-password/`, `/dashboard/`), zero npm runtime packages, `build-env.mjs` environment injector, and `vercel.json` with strict CSP and HTTP security headers.
+## About the project
 
-## Role Permissions Matrix
+**SchoolSync** is a zero-build School Management System (School ERP) built with HTML5, CSS3, Vanilla JavaScript (ES Modules), and Supabase (Auth + PostgreSQL RLS). Designed for schools (Nursery–Class 12, Sections A–D), it enforces strict 4-role access control across **Single Admin**, **Teacher**, **Student**, and **Parent** portals.
+
+## Features and modules
+
+| Module | Purpose |
+|---|---|
+| Single Admin portal | Database-enforced single admin (`idx_profiles_single_admin`) managing pre-approved teachers, one-time invite codes (`TCH-XXXX-XXXX`), users, fees, notices, and audit logs |
+| Teacher portal | Invite-only onboarding; manage student records, record fee payments, mark daily attendance, enter exam marks, and publish class notices |
+| Student portal | Self-registration locked to `student`; view profile, attendance %, exam marks, printable report card, fee status, notices, and Parent Link Code |
+| Parent portal | Link to children using Roll Number + Parent Link Code (`PAR-XXXXXXXX`) for read-only access to attendance, grades, fees, and receipts |
+| Fee management | Track total annual fee, paid amount, pending balance, due dates, payment modes, and printable receipts (`RCP-YYYYMMDD-XXXXX`) |
+| Daily attendance | Class-wise batch marking (`Present`, `Absent`, `Late`) with live Attendance % |
+| Exam marks and report cards | Subject-wise scoring, auto percentage/grade (`A+` to `F`), and 1-click printable report cards |
+| Auth suite | 4-role login tabs, Email/Password, Google OAuth, password recovery, and Light/Dark theme |
+
+## Role permissions matrix
 
 | Module / Capability | Single Admin | Teacher | Student | Parent |
-| :--- | :---: | :---: | :---: | :---: |
-| Pre-Approve Teacher Emails & Invite Codes | Full | — | — | — |
-| Manage Students (Add / Edit / Delete) | Full | Full | Own Profile (Read) | Linked Child (Read) |
-| Fee Structure & Record Fee Payments | Full | Full | Own Fees (Read) | Linked Child (Read) |
-| Print Fee Receipts & Report Cards | Full | Full | Own Only | Linked Child Only |
-| Mark Daily Attendance & Enter Marks | Full | Full | Own Only (Read) | Linked Child (Read) |
-| Publish School / Class Notices | Full | Class Notices | Read Relevant | Read Relevant |
-| Audit Activity Logs & User Directory | Full | — | — | — |
+|---|:---:|:---:|:---:|:---:|
+| Pre-approve teacher emails & invite codes | Full | — | — | — |
+| Manage students (Add / Edit / Delete) | Full | Full | Own Profile (Read) | Linked Child (Read) |
+| Fee structure & record fee payments | Full | Full | Own Fees (Read) | Linked Child (Read) |
+| Print fee receipts & report cards | Full | Full | Own Only | Linked Child Only |
+| Mark daily attendance & enter marks | Full | Full | Own Only (Read) | Linked Child (Read) |
+| Publish school / class notices | Full | Class Notices | Read Relevant | Read Relevant |
+| Audit activity logs & user directory | Full | — | — | — |
 
-## Tech Stack
+## Technology stack
 
-| Layer | Technology |
-| :--- | :--- |
-| Frontend | HTML5, CSS3 (Light/Dark + `@media print`), Vanilla JavaScript (ES Modules) |
-| Authentication | Supabase Auth (Email/Password, Google OAuth, Password Recovery) |
-| Database & Security | Supabase PostgreSQL, Row-Level Security (RLS), `SECURITY DEFINER` RPCs |
-| Build & Hosting | Zero-dependency `build-env.mjs` (`.env` injector) + Vercel (`vercel.json`) |
+| Technology | Role |
+|---|---|
+| HTML5, CSS3 (`@media print`), Vanilla JS (ES Modules) | Responsive 4-role dashboard and printable layouts |
+| Supabase Auth | Email/Password, Google OAuth, and password recovery |
+| Supabase PostgreSQL + RLS | Role-enforced data access and `SECURITY DEFINER` RPCs |
+| `build-env.mjs` | Zero-dependency `.env` to `js/env.js` config injector |
+| Git and GitHub | Version control |
 
-## Project Structure
+## Project structure
 
 ```text
 schoolsync/
 ├── .env.example              # Environment variable template
 ├── .gitignore                # Excludes real .env files from Git
 ├── build-env.mjs             # Zero-dependency .env -> js/env.js builder
-├── vercel.json               # Vercel buildCommand, trailingSlash & CSP headers
+├── vercel.json               # Build command, trailingSlash & CSP headers
 ├── schema.sql                # Hardened PostgreSQL schema, RLS & RPCs
 ├── index.html                # Landing page
 ├── login/index.html          # 4-role verified login portal
@@ -55,27 +69,25 @@ schoolsync/
 ├── assets/icon.svg           # Brand icon
 ├── css/style.css             # Responsive Light/Dark UI & print styles
 └── js/
-    ├── env.js                # Generated runtime config (placeholders in Git)
+    ├── env.js                # Generated runtime config
     ├── config.js             # Classes, sections, payment modes & route helpers
     ├── supabase.js           # Supabase client singleton
-    ├── utils.js              # Safe HTML escaping, INR formatting, grades & toasts
+    ├── utils.js              # HTML escaping, INR formatting, grades & toasts
     ├── auth.js               # Role guards, signup/login & password flows
-    ├── api.js                # Supabase data layer (students, fees, marks, admin)
+    ├── api.js                # Supabase data layer
     └── dashboard.js          # Full 4-role dashboard & print controller
 ```
 
-## Getting Started
+## Run locally
 
-### 1. Set Up Supabase Database
-1. Create a free project at [supabase.com](https://www.google.com/search?q=https%3A%2F%2Fsupabase.com%2F).
-2. Open **SQL Editor**, paste the entire `schema.sql`, and click **Run**.
-3. Go to **Authentication → URL Configuration** and add your Site URL and Redirect URLs:
-   - `https://your-app.vercel.app/**`
-   - `https://your-app.vercel.app/dashboard/`
-   - `https://your-app.vercel.app/update-password/`
-   - `https://your-app.vercel.app/login/`
+### 1. Set up Supabase
 
-### 2. Run Locally
+1. Create a free project at [Supabase](https://supabase.com/).
+2. Open **SQL Editor**, paste `schema.sql`, and click **Run**.
+3. Configure your Site URL and Redirect URLs (`/dashboard/`, `/update-password/`, `/login/`) under **Authentication → URL Configuration**.
+
+### 2. Clone and configure
+
 ```bash
 git clone https://github.com/1461yogesh/SchoolSync.git
 cd SchoolSync
@@ -84,27 +96,31 @@ cp .env.example .env
 node build-env.mjs
 python -m http.server 8000
 ```
-Open `http://localhost:8000` in your browser.
 
-### 3. Deploy on Vercel
-1. Push your repository to GitHub and import it in [Vercel](https://www.google.com/search?q=https%3A%2F%2Fvercel.com%2F).
-2. In **Project Settings → Environment Variables**, add:
-   - `SCHOOLSYNC_SUPABASE_URL`
-   - `SCHOOLSYNC_SUPABASE_ANON_KEY`
-3. Deploy — `vercel.json` automatically runs `node build-env.mjs` and attaches security headers.
+Open [http://localhost:8000](http://localhost:8000).
 
-### 4. Claim Your Single School Admin Account
+### 3. Claim the Single Admin account
+
 1. Create your first account on `/signup/` and sign in.
 2. Navigate to **Account & Settings → Claim Single Admin Role**.
-3. Once claimed, the database permanently prevents any second Admin from being created. Use **Admin Control** to pre-approve Teacher emails and generate one-time Secret Teacher Invite Codes.
+3. Once claimed, the database permanently prevents any second Admin from being created.
 
-## Security Highlights
+## Security notes
 
-- **Database-Enforced Single Admin**: Partial unique index blocks duplicate `admin` rows even against direct API calls.
-- **Zero Client-Side Role Escalation**: `handle_new_user()` ignores client-supplied `admin`/`teacher` roles; teacher promotion happens exclusively via `claim_teacher_with_code()` or `approved_teachers`.
-- **Hardened PostgreSQL Functions**: All triggers and RPCs pin `SET search_path = public`, revoke all `anon` table grants, and keep `activity_logs` append-only.
-- **Strict HTTP Headers**: `vercel.json` enforces `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`.
+- Database-enforced Single Admin via partial unique index (`idx_profiles_single_admin`).
+- `handle_new_user()` ignores client-supplied `admin`/`teacher` roles to prevent escalation.
+- All triggers and RPCs pin `SET search_path = public`, revoke `anon` table grants, and keep `activity_logs` append-only.
+- Strict HTTP security headers configured in `vercel.json`.
 
-## Author
+## Developer and license
 
-**Yogesh Kumar** — [GitHub (@1461yogesh)](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2F1461yogesh)
+**Developer:** [Yogesh Kumar](https://github.com/1461yogesh)  
+**Repository:** [1461yogesh/SchoolSync](https://github.com/1461yogesh/SchoolSync)  
+**License:** Add a `LICENSE` file if you want to define permissions for reuse and redistribution.
+
+---
+
+<div align="center">
+  <strong>SchoolSync — Streamlined School Operations, Role by Role.</strong>
+  <p><sub>Built with strict database-level security and zero npm runtime dependencies.</sub></p>
+</div>
