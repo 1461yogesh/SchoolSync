@@ -1,5 +1,5 @@
 -- ============================================================
--- SchoolSync v1.2 — Hardened Supabase PostgreSQL Schema
+-- SchoolSync v2.0 — Hardened Supabase PostgreSQL Schema
 -- 4-Role School ERP (Single Admin, Teacher, Student, Parent)
 -- Security Hardening:
 --   * Partial unique index + advisory lock enforcing 1 Admin only
@@ -181,6 +181,36 @@ CREATE TABLE IF NOT EXISTS public.activity_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON public.activity_logs(created_at DESC);
+
+-- 11. TIMETABLE TABLE (Class-wise weekly schedule)
+CREATE TABLE IF NOT EXISTS public.timetable (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  student_class TEXT NOT NULL CHECK (char_length(student_class) BETWEEN 1 AND 30),
+  section       TEXT NOT NULL DEFAULT 'A' CHECK (char_length(section) BETWEEN 1 AND 10),
+  day_of_week   TEXT NOT NULL CHECK (day_of_week IN ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')),
+  period_time   TEXT NOT NULL CHECK (char_length(period_time) BETWEEN 1 AND 40),
+  subject       TEXT NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 80),
+  teacher_name  TEXT CHECK (char_length(teacher_name) <= 120),
+  created_by    UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at    TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_timetable_class_day ON public.timetable(student_class, section, day_of_week);
+
+-- 12. HOMEWORK & ASSIGNMENTS TABLE
+CREATE TABLE IF NOT EXISTS public.homework (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  student_class TEXT NOT NULL CHECK (char_length(student_class) BETWEEN 1 AND 30),
+  section       TEXT NOT NULL DEFAULT 'A' CHECK (char_length(section) BETWEEN 1 AND 10),
+  subject       TEXT NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 80),
+  title         TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 160),
+  description   TEXT NOT NULL CHECK (char_length(description) BETWEEN 1 AND 1500),
+  due_date      DATE NOT NULL,
+  created_by    UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at    TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_homework_class_due ON public.homework(student_class, section, due_date DESC);
 
 -- ============================================================
 -- HELPER FUNCTIONS (All SECURITY DEFINER + pinned search_path)
@@ -711,6 +741,18 @@ BEGIN
     ELSE
       v_details := 'Created invite code: ' || COALESCE(NEW.code, '');
     END IF;
+  ELSIF TG_TABLE_NAME = 'timetable' THEN
+    IF TG_OP = 'DELETE' THEN
+      v_details := 'Timetable removed: ' || COALESCE(OLD.student_class, '') || ' ' || COALESCE(OLD.day_of_week, '') || ' ' || COALESCE(OLD.subject, '');
+    ELSE
+      v_details := 'Timetable: ' || COALESCE(NEW.student_class, '') || '-' || COALESCE(NEW.section, '') || ' ' || COALESCE(NEW.day_of_week, '') || ' ' || COALESCE(NEW.subject, '');
+    END IF;
+  ELSIF TG_TABLE_NAME = 'homework' THEN
+    IF TG_OP = 'DELETE' THEN
+      v_details := 'Homework removed: ' || left(COALESCE(OLD.title, ''), 120);
+    ELSE
+      v_details := 'Homework (' || COALESCE(NEW.student_class, '') || '-' || COALESCE(NEW.section, '') || '): ' || left(COALESCE(NEW.title, ''), 120);
+    END IF;
   ELSE
     v_details := TG_OP || ' on ' || TG_TABLE_NAME;
   END IF;
@@ -747,6 +789,14 @@ CREATE TRIGGER audit_approved_teachers AFTER INSERT OR DELETE ON public.approved
 
 DROP TRIGGER IF EXISTS audit_teacher_invite_codes ON public.teacher_invite_codes;
 CREATE TRIGGER audit_teacher_invite_codes AFTER INSERT OR DELETE ON public.teacher_invite_codes
+  FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+DROP TRIGGER IF EXISTS audit_timetable ON public.timetable;
+CREATE TRIGGER audit_timetable AFTER INSERT OR DELETE ON public.timetable
+  FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+DROP TRIGGER IF EXISTS audit_homework ON public.homework;
+CREATE TRIGGER audit_homework AFTER INSERT OR DELETE ON public.homework
   FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
 -- ============================================================
@@ -866,20 +916,54 @@ CREATE POLICY "activity_logs_admin_select" ON public.activity_logs FOR SELECT
 DROP POLICY IF EXISTS "activity_logs_insert" ON public.activity_logs;
 -- Tamper-proof: No client INSERT/UPDATE/DELETE policy; written exclusively by DB triggers & SECURITY DEFINER RPCs.
 
+-- 13. timetable (Staff write; Students & Parents read their own class/section)
+ALTER TABLE public.timetable ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "timetable_select" ON public.timetable;
+CREATE POLICY "timetable_select" ON public.timetable FOR SELECT
+  USING (
+    public.is_staff()
+    OR EXISTS (
+      SELECT 1 FROM public.students s
+      WHERE s.student_class = timetable.student_class
+        AND s.section = timetable.section
+        AND public.can_view_student(s.id)
+    )
+  );
+DROP POLICY IF EXISTS "timetable_staff_all" ON public.timetable;
+CREATE POLICY "timetable_staff_all" ON public.timetable FOR ALL
+  USING (public.is_staff()) WITH CHECK (public.is_staff());
+
+-- 14. homework (Staff write; Students & Parents read their own class/section)
+ALTER TABLE public.homework ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "homework_select" ON public.homework;
+CREATE POLICY "homework_select" ON public.homework FOR SELECT
+  USING (
+    public.is_staff()
+    OR EXISTS (
+      SELECT 1 FROM public.students s
+      WHERE s.student_class = homework.student_class
+        AND s.section = homework.section
+        AND public.can_view_student(s.id)
+    )
+  );
+DROP POLICY IF EXISTS "homework_staff_all" ON public.homework;
+CREATE POLICY "homework_staff_all" ON public.homework FOR ALL
+  USING (public.is_staff()) WITH CHECK (public.is_staff());
+
 -- ============================================================
 -- LEAST-PRIVILEGE GRANTS (Revoke anon & PUBLIC from all tables & RPCs)
 -- ============================================================
 REVOKE ALL ON public.profiles, public.rpc_rate_limits, public.approved_teachers,
   public.teacher_invite_codes, public.students, public.parent_student_links,
   public.fee_records, public.fee_payments, public.attendance, public.exam_marks,
-  public.notices, public.activity_logs FROM anon, PUBLIC;
+  public.notices, public.activity_logs, public.timetable, public.homework FROM anon, PUBLIC;
 
 GRANT USAGE ON SCHEMA public TO authenticated;
 GRANT SELECT, UPDATE ON public.profiles TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.approved_teachers,
   public.teacher_invite_codes, public.students, public.parent_student_links,
   public.fee_records, public.attendance, public.exam_marks,
-  public.notices TO authenticated;
+  public.notices, public.timetable, public.homework TO authenticated;
 -- Immutable append-only tables: SELECT & INSERT only
 GRANT SELECT, INSERT ON public.fee_payments TO authenticated;
 GRANT SELECT ON public.activity_logs TO authenticated;

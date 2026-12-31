@@ -1,7 +1,7 @@
 import { ENV } from './env.js';
 
 export const APP_NAME = 'SchoolSync';
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '2.0.0';
 
 export const SUPABASE_CONFIG = {
   url: (typeof window !== 'undefined' && window.SCHOOLSYNC_SUPABASE_URL) || ENV.SUPABASE_URL || 'https://YOUR_PROJECT_ID.supabase.co',
@@ -17,6 +17,8 @@ export const SCHOOL_CLASSES = [
 export const SCHOOL_SECTIONS = ['A', 'B', 'C', 'D'];
 
 export const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Cheque'];
+
+export const SCHOOL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export const ROLE_LABELS = {
   admin: 'Admin',

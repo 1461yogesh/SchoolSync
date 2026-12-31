@@ -1,5 +1,5 @@
 /**
- * SchoolSync v1.2 — Hardened DOM, Formatting, Grade, Fee, CSPRNG & Rate-Limit Utilities
+ * SchoolSync v2.0 — Hardened DOM, Formatting, Grade, Fee, CSPRNG & Rate-Limit Utilities
  */
 
 export function escapeHtml(str) {
@@ -251,4 +251,51 @@ export function setupIdleTimeout(timeoutMs, onTimeout) {
     if (timer) clearTimeout(timer);
     events.forEach((ev) => window.removeEventListener(ev, reset));
   };
+}
+/**
+ * RFC-4180 CSV parser supporting quoted fields, escaped quotes, BOM, and CRLF/LF.
+ */
+export function parseCsv(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\r' && clean[i + 1] === '\n') {
+      row.push(cell.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cell = '';
+      i++;
+    } else if (ch === '\n' || ch === '\r') {
+      row.push(cell.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell.trim());
+    if (row.some((c) => c !== '')) rows.push(row);
+  }
+  return rows;
 }

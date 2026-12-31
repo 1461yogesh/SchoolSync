@@ -1,12 +1,12 @@
-import { SCHOOL_CLASSES, SCHOOL_SECTIONS, PAYMENT_MODES, ROLE_LABELS } from './config.js';
+import { SCHOOL_CLASSES, SCHOOL_SECTIONS, SCHOOL_DAYS, PAYMENT_MODES, ROLE_LABELS } from './config.js';
 import {
   escapeHtml, formatCurrency, formatDate, formatDateTime, computeFeeStatus, computeGrade,
-  generateInviteCode, createRateLimiter, copyToClipboard, validateStrongPassword, toSafeCsv, downloadFile, setupIdleTimeout,
+  generateInviteCode, createRateLimiter, copyToClipboard, validateStrongPassword, toSafeCsv, parseCsv, downloadFile, setupIdleTimeout,
   setButtonLoading, showToast, initTheme, toggleTheme,
 } from './utils.js';
 import { requireAuth, signOutUser, updateUserPassword, claimTeacherWithCode, claimInitialAdmin } from './auth.js';
 import {
-  listStudents, createStudent, updateStudent, deleteStudent,
+  listStudents, createStudent, updateStudent, deleteStudent, bulkImportStudents,
   upsertFeeRecord, recordFeePayment, listFeePayments,
   listAttendance, markAttendanceBatch,
   listMarks, addExamMark, deleteExamMark,
@@ -15,6 +15,8 @@ import {
   listApprovedTeachers, addApprovedTeacher, deleteApprovedTeacher,
   listTeacherInviteCodes, createTeacherInviteCode, deleteTeacherInviteCode,
   listStaffProfiles, listActivityLogs, revokeTeacherRole,
+  listTimetable, createTimetableSlot, deleteTimetableSlot,
+  listHomework, createHomework, deleteHomework,
 } from './api.js';
 
 initTheme();
@@ -30,6 +32,8 @@ const state = {
   attendance: [],
   marks: [],
   notices: [],
+  timetable: [],
+  homework: [],
   approvedTeachers: [],
   inviteCodes: [],
   users: [],
@@ -76,6 +80,13 @@ function populateStaticDropdowns() {
   });
   document.getElementById('attDateInput').value = new Date().toISOString().slice(0, 10);
   document.getElementById('invCodeInput').value = generateInviteCode();
+  fillSelect(document.getElementById('ttClass'), SCHOOL_CLASSES);
+  fillSelect(document.getElementById('ttSection'), SCHOOL_SECTIONS);
+  fillSelect(document.getElementById('ttDay'), SCHOOL_DAYS);
+  fillSelect(document.getElementById('hwClass'), SCHOOL_CLASSES);
+  fillSelect(document.getElementById('hwSection'), SCHOOL_SECTIONS);
+  fillSelect(document.getElementById('acadClassFilter'), SCHOOL_CLASSES, 'All Classes');
+  document.getElementById('hwDue').value = new Date(Date.now() + 2 * 86400 * 1000).toISOString().slice(0, 10);
 }
 
 function switchView(viewName) {
@@ -89,6 +100,7 @@ function switchView(viewName) {
     fees: 'Fees & Receipts',
     attendance: 'Attendance Tracker',
     marks: 'Exam Marks & Report Cards',
+    academics: 'Timetable & Homework',
     notices: 'Notices & Teacher Remarks',
     admin: 'Admin Control Center',
     settings: 'Account & Settings',
@@ -110,6 +122,7 @@ function applyRoleVisibility() {
   document.getElementById('feeStaffControls').hidden = !isStaff();
   document.getElementById('attStaffCard').hidden = !isStaff();
   document.getElementById('marksStaffCard').hidden = !isStaff();
+  document.getElementById('acadStaffControls').hidden = !isStaff();
   document.getElementById('noticeStaffCard').hidden = !isStaff();
   document.getElementById('parentLinkCard').hidden = role !== 'parent';
   document.getElementById('claimTeacherCard').hidden = isStaff();
@@ -119,12 +132,14 @@ function applyRoleVisibility() {
 async function refreshAllData() {
   const reqId = ++refreshSeq;
   try {
-    const [students, payments, attendance, marks, notices] = await Promise.all([
+    const [students, payments, attendance, marks, notices, timetable, homework] = await Promise.all([
       listStudents(),
       listFeePayments(),
       listAttendance(),
       listMarks(),
       listNotices(),
+      listTimetable(),
+      listHomework(),
     ]);
     if (reqId !== refreshSeq) return;
     state.students = students;
@@ -132,6 +147,8 @@ async function refreshAllData() {
     state.attendance = attendance;
     state.marks = marks;
     state.notices = notices;
+    state.timetable = timetable;
+    state.homework = homework;
 
     if (isAdmin()) {
       const [approved, codes, users, logs] = await Promise.all([
@@ -152,6 +169,7 @@ async function refreshAllData() {
     renderFees();
     renderAttendance();
     renderMarks();
+    renderAcademics();
     renderNotices();
     if (isAdmin()) renderAdminPanel();
   } catch (err) {
@@ -230,6 +248,127 @@ function renderOverview() {
       `;
     }
   }
+  renderOverviewCharts();
+}
+
+function renderOverviewCharts() {
+  const feeBox = document.getElementById('feeChartBox');
+  const attBox = document.getElementById('attChartBox');
+
+  // 1. Class-Wise Fee Collection SVG Bar Chart
+  const byClass = new Map();
+  for (const s of state.students) {
+    const cls = s.student_class || 'Other';
+    const cur = byClass.get(cls) || { paid: 0, pending: 0 };
+    const fs = computeFeeStatus(s.fee);
+    cur.paid += fs.paid;
+    cur.pending += fs.pending;
+    byClass.set(cls, cur);
+  }
+  const entries = Array.from(byClass.entries()).filter(([, v]) => v.paid + v.pending > 0).slice(0, 7);
+  if (entries.length === 0) {
+    feeBox.innerHTML = '<p class="muted small">No fee records yet to visualize.</p>';
+  } else {
+    const maxVal = Math.max(...entries.map(([, v]) => v.paid + v.pending), 1);
+    const barH = 22;
+    const gap = 12;
+    const svgH = entries.length * (barH + gap) + 28;
+    const rowsSvg = entries.map(([cls, v], idx) => {
+      const y = idx * (barH + gap) + 6;
+      const paidW = Math.round((v.paid / maxVal) * 200);
+      const pendW = Math.round((v.pending / maxVal) * 200);
+      return `
+        <text x="0" y="${y + 15}" font-size="11" fill="currentColor">${escapeHtml(cls)}</text>
+        <rect x="78" y="${y}" width="${paidW}" height="${barH}" rx="4" fill="#16a34a"></rect>
+        <rect x="${78 + paidW}" y="${y}" width="${pendW}" height="${barH}" rx="4" fill="#f59e0b"></rect>
+        <text x="${84 + paidW + pendW}" y="${y + 15}" font-size="10" fill="currentColor">${formatCurrency(v.paid)} / ${formatCurrency(v.paid + v.pending)}</text>
+      `;
+    }).join('');
+    feeBox.innerHTML = `
+      <svg viewBox="0 0 390 ${svgH}" style="width:100%;height:auto;display:block;">
+        ${rowsSvg}
+      </svg>
+      <div class="small muted" style="display:flex;gap:14px;margin-top:6px;">
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#16a34a;margin-right:4px;"></span>Collected</span>
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#f59e0b;margin-right:4px;"></span>Pending</span>
+      </div>
+    `;
+  }
+
+  // 2. Attendance Breakdown SVG Donut Chart
+  const totalAtt = state.attendance.length;
+  if (totalAtt === 0) {
+    attBox.innerHTML = '<p class="muted small">No attendance marked yet to visualize.</p>';
+  } else {
+    const pres = state.attendance.filter((a) => a.status === 'Present').length;
+    const late = state.attendance.filter((a) => a.status === 'Late').length;
+    const abs = state.attendance.filter((a) => a.status === 'Absent').length;
+    const pPct = Math.round((pres / totalAtt) * 100);
+    const lPct = Math.round((late / totalAtt) * 100);
+    const aPct = Math.max(0, 100 - pPct - lPct);
+    const r = 42;
+    const C = 2 * Math.PI * r;
+    const d1 = (pres / totalAtt) * C;
+    const d2 = (late / totalAtt) * C;
+    const d3 = (abs / totalAtt) * C;
+    attBox.innerHTML = `
+      <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
+        <svg width="116" height="116" viewBox="0 0 116 116">
+          <g transform="rotate(-90 58 58)">
+            <circle cx="58" cy="58" r="${r}" fill="none" stroke="#16a34a" stroke-width="14" stroke-dasharray="${d1} ${C}" stroke-dashoffset="0"></circle>
+            <circle cx="58" cy="58" r="${r}" fill="none" stroke="#f59e0b" stroke-width="14" stroke-dasharray="${d2} ${C}" stroke-dashoffset="${-d1}"></circle>
+            <circle cx="58" cy="58" r="${r}" fill="none" stroke="#dc2626" stroke-width="14" stroke-dasharray="${d3} ${C}" stroke-dashoffset="${-(d1 + d2)}"></circle>
+          </g>
+          <text x="58" y="62" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">${pPct}%</text>
+        </svg>
+        <div class="small" style="display:flex;flex-direction:column;gap:6px;">
+          <div><strong style="color:#16a34a;">Present:</strong> ${pres} (${pPct}%)</div>
+          <div><strong style="color:#d97706;">Late:</strong> ${late} (${lPct}%)</div>
+          <div><strong style="color:#dc2626;">Absent:</strong> ${abs} (${aPct}%)</div>
+          <div class="muted">Total Records: ${totalAtt}</div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+function renderAcademics() {
+  const clsFilter = document.getElementById('acadClassFilter')?.value || '';
+  const dayOrder = new Map(SCHOOL_DAYS.map((d, i) => [d, i]));
+  const ttList = state.timetable
+    .filter((t) => !clsFilter || t.student_class === clsFilter)
+    .sort((a, b) => (dayOrder.get(a.day_of_week) ?? 9) - (dayOrder.get(b.day_of_week) ?? 9) || String(a.period_time).localeCompare(String(b.period_time)));
+
+  document.getElementById('timetableBody').innerHTML = ttList.length === 0
+    ? '<tr><td colspan="6" class="muted" style="text-align:center;">No timetable periods added yet.</td></tr>'
+    : ttList.map((t) => `
+        <tr>
+          <td><strong>${escapeHtml(t.student_class)}-${escapeHtml(t.section)}</strong></td>
+          <td>${escapeHtml(t.day_of_week)}</td>
+          <td><code>${escapeHtml(t.period_time)}</code></td>
+          <td>${escapeHtml(t.subject)}</td>
+          <td>${escapeHtml(t.teacher_name || '—')}</td>
+          <td>${isStaff() ? `<button type="button" class="btn btn-ghost btn-sm" data-del-tt="${escapeHtml(t.id)}">Delete</button>` : '—'}</td>
+        </tr>
+      `).join('');
+
+  const hwList = state.homework.filter((h) => !clsFilter || h.student_class === clsFilter);
+  document.getElementById('homeworkList').innerHTML = hwList.length === 0
+    ? '<p class="muted small">No homework assigned yet.</p>'
+    : hwList.map((h) => `
+        <article class="card" style="margin-bottom:10px;">
+          <div class="row-between">
+            <div>
+              <span class="badge badge-teacher">${escapeHtml(h.student_class)}-${escapeHtml(h.section)}</span>
+              <span class="badge badge-neutral">${escapeHtml(h.subject)}</span>
+            </div>
+            <span class="small muted">Due: <strong>${formatDate(h.due_date)}</strong></span>
+          </div>
+          <h4 style="margin:8px 0 4px;">${escapeHtml(h.title)}</h4>
+          <p class="small" style="margin:0 0 8px;">${escapeHtml(h.description)}</p>
+          ${isStaff() ? `<button type="button" class="btn btn-ghost btn-sm" data-del-hw="${escapeHtml(h.id)}">Delete</button>` : ''}
+        </article>
+      `).join('');
 }
 
 function renderStudentsTable() {
@@ -604,6 +743,16 @@ function bindEvents() {
       try { await deleteNotice(delNotice); showToast('Notice deleted.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
     }
+    const delTt = e.target.dataset?.delTt;
+    if (delTt) {
+      try { await deleteTimetableSlot(delTt); showToast('Period removed.', 'success'); await refreshAllData(); }
+      catch (err) { showToast(err.message, 'error'); }
+    }
+    const delHw = e.target.dataset?.delHw;
+    if (delHw) {
+      try { await deleteHomework(delHw); showToast('Homework deleted.', 'success'); await refreshAllData(); }
+      catch (err) { showToast(err.message, 'error'); }
+    }
     const delApp = e.target.dataset?.delApproved;
     if (delApp) {
       try { await deleteApprovedTeacher(delApp); showToast('Removed.', 'success'); await refreshAllData(); }
@@ -709,6 +858,128 @@ function bindEvents() {
   document.getElementById('doPrintBtn').addEventListener('click', () => window.print());
   document.getElementById('closePrintModal').addEventListener('click', () => { document.getElementById('printModalBackdrop').hidden = true; });
 
+  // Bulk Student CSV Template & Import
+  document.getElementById('downloadCsvTemplateBtn').addEventListener('click', () => {
+    const sample = toSafeCsv(
+      ['roll_number', 'full_name', 'student_class', 'section', 'email', 'guardian_name', 'parent_phone', 'total_fee'],
+      [
+        ['SCH-2026-201', 'Aarav Sharma', 'Class 10', 'A', 'aarav.201@school.edu', 'Rajesh Sharma', '9876543210', '24000'],
+        ['SCH-2026-202', 'Ananya Verma', 'Class 10', 'A', 'ananya.202@school.edu', 'Sunil Verma', '9876501234', '24000'],
+      ]
+    );
+    downloadFile('schoolsync-students-template.csv', sample, 'text/csv;charset=utf-8');
+    showToast('Sample CSV template downloaded!', 'success');
+  });
+
+  const csvInput = document.getElementById('bulkCsvInput');
+  document.getElementById('bulkImportCsvBtn').addEventListener('click', () => csvInput.click());
+  csvInput.addEventListener('change', async () => {
+    const file = csvInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseCsv(text);
+      if (parsed.length < 2) throw new Error('CSV must include a header row and at least 1 student row.');
+      const header = parsed[0].map((h) => h.toLowerCase().replace(/\s+/g, '_'));
+      const idx = (name) => header.indexOf(name);
+      const reqCols = ['roll_number', 'full_name', 'student_class', 'email'];
+      const missingCols = reqCols.filter((c) => idx(c) === -1);
+      if (missingCols.length > 0) throw new Error(`Missing CSV columns: ${missingCols.join(', ')}`);
+
+      const rows = [];
+      for (let i = 1; i < parsed.length; i++) {
+        const r = parsed[i];
+        const roll = r[idx('roll_number')] || '';
+        const name = r[idx('full_name')] || '';
+        const cls = r[idx('student_class')] || '';
+        const email = r[idx('email')] || '';
+        if (!roll || !name || !cls || !email.includes('@')) continue;
+        rows.push({
+          roll_number: roll,
+          full_name: name,
+          student_class: cls,
+          section: idx('section') !== -1 ? (r[idx('section')] || 'A') : 'A',
+          email,
+          guardian_name: idx('guardian_name') !== -1 ? r[idx('guardian_name')] : '',
+          parent_phone: idx('parent_phone') !== -1 ? r[idx('parent_phone')] : '',
+          total_fee: idx('total_fee') !== -1 ? Number(r[idx('total_fee')] || 0) : 0,
+        });
+      }
+      if (rows.length === 0) throw new Error('No valid student rows found in CSV.');
+      const imported = await bulkImportStudents(rows);
+      showToast(`Imported ${imported.length} student(s) successfully!`, 'success');
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message || 'CSV import failed.', 'error');
+    } finally {
+      csvInput.value = '';
+    }
+  });
+
+  // Timetable & Homework
+  document.getElementById('acadClassFilter').addEventListener('change', renderAcademics);
+
+  document.getElementById('timetableForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('addTtBtn');
+    setButtonLoading(btn, true, 'Saving...');
+    try {
+      await createTimetableSlot({
+        student_class: document.getElementById('ttClass').value,
+        section: document.getElementById('ttSection').value,
+        day_of_week: document.getElementById('ttDay').value,
+        period_time: document.getElementById('ttTime').value,
+        subject: document.getElementById('ttSubject').value,
+        teacher_name: document.getElementById('ttTeacher').value,
+      });
+      showToast('Timetable period saved!', 'success');
+      document.getElementById('ttTime').value = '';
+      document.getElementById('ttSubject').value = '';
+      await refreshAllData();
+    } catch (err) { showToast(err.message, 'error'); }
+    finally { setButtonLoading(btn, false); }
+  });
+
+  document.getElementById('homeworkForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('addHwBtn');
+    setButtonLoading(btn, true, 'Publishing...');
+    try {
+      await createHomework({
+        student_class: document.getElementById('hwClass').value,
+        section: document.getElementById('hwSection').value,
+        due_date: document.getElementById('hwDue').value,
+        subject: document.getElementById('hwSubject').value,
+        title: document.getElementById('hwTitle').value,
+        description: document.getElementById('hwDesc').value,
+      });
+      showToast('Homework published!', 'success');
+      document.getElementById('homeworkForm').reset();
+      document.getElementById('hwDue').value = new Date(Date.now() + 2 * 86400 * 1000).toISOString().slice(0, 10);
+      await refreshAllData();
+    } catch (err) { showToast(err.message, 'error'); }
+    finally { setButtonLoading(btn, false); }
+  });
+
+  // PWA Service Worker & Install App Prompt
+  let deferredPrompt = null;
+  const installBtn = document.getElementById('installAppBtn');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    installBtn.hidden = false;
+  });
+  installBtn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    installBtn.hidden = true;
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
   // Notices
   document.getElementById('noticeForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -768,6 +1039,13 @@ function bindEvents() {
 
   document.getElementById('genCodeBtn').addEventListener('click', () => {
     document.getElementById('invCodeInput').value = generateInviteCode();
+  fillSelect(document.getElementById('ttClass'), SCHOOL_CLASSES);
+  fillSelect(document.getElementById('ttSection'), SCHOOL_SECTIONS);
+  fillSelect(document.getElementById('ttDay'), SCHOOL_DAYS);
+  fillSelect(document.getElementById('hwClass'), SCHOOL_CLASSES);
+  fillSelect(document.getElementById('hwSection'), SCHOOL_SECTIONS);
+  fillSelect(document.getElementById('acadClassFilter'), SCHOOL_CLASSES, 'All Classes');
+  document.getElementById('hwDue').value = new Date(Date.now() + 2 * 86400 * 1000).toISOString().slice(0, 10);
   });
 
   document.getElementById('inviteCodeForm').addEventListener('submit', async (e) => {
@@ -785,6 +1063,13 @@ function bindEvents() {
       showToast('Secret Teacher Invite Code created!', 'success');
       document.getElementById('invLabelInput').value = '';
       document.getElementById('invCodeInput').value = generateInviteCode();
+  fillSelect(document.getElementById('ttClass'), SCHOOL_CLASSES);
+  fillSelect(document.getElementById('ttSection'), SCHOOL_SECTIONS);
+  fillSelect(document.getElementById('ttDay'), SCHOOL_DAYS);
+  fillSelect(document.getElementById('hwClass'), SCHOOL_CLASSES);
+  fillSelect(document.getElementById('hwSection'), SCHOOL_SECTIONS);
+  fillSelect(document.getElementById('acadClassFilter'), SCHOOL_CLASSES, 'All Classes');
+  document.getElementById('hwDue').value = new Date(Date.now() + 2 * 86400 * 1000).toISOString().slice(0, 10);
       await refreshAllData();
     } catch (err) { showToast(err.message, 'error'); }
     finally { setButtonLoading(btn, false); }

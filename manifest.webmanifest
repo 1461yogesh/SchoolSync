@@ -1,0 +1,18 @@
+{
+  "name": "SchoolSync \u2014 School Management Portal",
+  "short_name": "SchoolSync",
+  "description": "Role-based School ERP for Admin, Teachers, Students, and Parents.",
+  "start_url": "/dashboard/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard — SchoolSync</title>
   <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#1d4ed8">
   <link rel="stylesheet" href="../css/style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -28,6 +30,7 @@
         <button type="button" class="nav-item" data-view="fees">Fees &amp; Receipts</button>
         <button type="button" class="nav-item" data-view="attendance">Attendance</button>
         <button type="button" class="nav-item" data-view="marks">Marks &amp; Report Card</button>
+        <button type="button" class="nav-item" data-view="academics">Timetable &amp; Homework</button>
         <button type="button" class="nav-item" data-view="notices">Notices &amp; Remarks</button>
         <button type="button" class="nav-item" data-view="admin" id="navAdmin" hidden>Admin Control</button>
         <button type="button" class="nav-item" data-view="settings">Account &amp; Settings</button>
@@ -46,6 +49,7 @@
           <p id="viewSubtitle" class="muted small">Welcome to SchoolSync Portal</p>
         </div>
         <div class="row-gap">
+          <button type="button" id="installAppBtn" class="btn btn-outline btn-sm" hidden>Install App</button>
           <button type="button" id="refreshBtn" class="btn btn-outline btn-sm">Refresh Data</button>
         </div>
       </div>
@@ -70,6 +74,16 @@
             </div>
           </form>
         </div>
+        <div id="overviewChartsRow" class="grid-2">
+          <div class="card">
+            <h3>Class-Wise Fee Collection</h3>
+            <div id="feeChartBox" class="small muted">Loading chart...</div>
+          </div>
+          <div class="card">
+            <h3>Attendance Breakdown</h3>
+            <div id="attChartBox" class="small muted">Loading chart...</div>
+          </div>
+        </div>
         <div id="overviewDetailCard" class="card"></div>
       </section>
 
@@ -83,7 +97,12 @@
                 <option value="">All Classes</option>
               </select>
             </div>
-            <button type="button" id="openAddStudentBtn" class="btn btn-primary btn-sm">+ Add Student</button>
+            <div class="row-gap">
+              <button type="button" id="downloadCsvTemplateBtn" class="btn btn-ghost btn-sm">CSV Template</button>
+              <button type="button" id="bulkImportCsvBtn" class="btn btn-outline btn-sm">Import CSV</button>
+              <input type="file" id="bulkCsvInput" accept=".csv,text/csv" hidden>
+              <button type="button" id="openAddStudentBtn" class="btn btn-primary btn-sm">+ Add Student</button>
+            </div>
           </div>
         </div>
         <div class="table-wrap">
@@ -288,6 +307,103 @@
               <tbody id="marksTableBody"></tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+<!-- 5B. TIMETABLE & HOMEWORK -->
+      <section id="view-academics" class="panel" hidden>
+        <div id="acadStaffControls" class="grid-2" hidden>
+          <div class="card">
+            <h3>Add Timetable Period</h3>
+            <form id="timetableForm" class="form-stack">
+              <div class="grid-3">
+                <div class="field">
+                  <label for="ttClass">Class</label>
+                  <select id="ttClass" required></select>
+                </div>
+                <div class="field">
+                  <label for="ttSection">Section</label>
+                  <select id="ttSection" required></select>
+                </div>
+                <div class="field">
+                  <label for="ttDay">Day</label>
+                  <select id="ttDay" required></select>
+                </div>
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label for="ttTime">Time Slot</label>
+                  <input type="text" id="ttTime" required placeholder="09:00 - 09:45">
+                </div>
+                <div class="field">
+                  <label for="ttSubject">Subject</label>
+                  <input type="text" id="ttSubject" required placeholder="Mathematics">
+                </div>
+                <div class="field">
+                  <label for="ttTeacher">Teacher</label>
+                  <input type="text" id="ttTeacher" placeholder="Mr. Sharma">
+                </div>
+              </div>
+              <button type="submit" id="addTtBtn" class="btn btn-primary btn-sm" style="align-self:flex-start;">Save Period</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Assign Class Homework</h3>
+            <form id="homeworkForm" class="form-stack">
+              <div class="grid-3">
+                <div class="field">
+                  <label for="hwClass">Class</label>
+                  <select id="hwClass" required></select>
+                </div>
+                <div class="field">
+                  <label for="hwSection">Section</label>
+                  <select id="hwSection" required></select>
+                </div>
+                <div class="field">
+                  <label for="hwDue">Due Date</label>
+                  <input type="date" id="hwDue" required>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="hwSubject">Subject</label>
+                  <input type="text" id="hwSubject" required placeholder="Science">
+                </div>
+                <div class="field">
+                  <label for="hwTitle">Title</label>
+                  <input type="text" id="hwTitle" required placeholder="Chapter 4 Exercise">
+                </div>
+              </div>
+              <div class="field">
+                <label for="hwDesc">Instructions</label>
+                <textarea id="hwDesc" rows="2" required placeholder="Solve questions 1 to 10 in your notebook..."></textarea>
+              </div>
+              <button type="submit" id="addHwBtn" class="btn btn-primary btn-sm" style="align-self:flex-start;">Publish Homework</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom:12px;">
+            <h3 style="margin:0;">Weekly Class Timetable</h3>
+            <select id="acadClassFilter" style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+              <option value="">All Classes</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Class / Sec</th><th>Day</th><th>Time</th><th>Subject</th><th>Teacher</th><th>Action</th></tr>
+              </thead>
+              <tbody id="timetableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Active Homework &amp; Assignments</h3>
+          <div id="homeworkList" class="panel"></div>
         </div>
       </section>
 

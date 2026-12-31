@@ -336,3 +336,121 @@ export async function revokeTeacherRole(userId) {
   if (error) throw error;
   return data;
 }
+// ---- BULK CSV STUDENT IMPORT (Admin & Teacher, max 200 rows per batch) ----
+export async function bulkImportStudents(rows) {
+  const sb = getSupabase();
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error('No valid student rows found.');
+  if (rows.length > 200) throw new Error('Maximum 200 students can be imported at once.');
+
+  const cleanRows = rows.map((r) => ({
+    full_name: r.full_name.trim(),
+    roll_number: r.roll_number.trim(),
+    student_class: r.student_class.trim(),
+    section: (r.section || 'A').trim().toUpperCase(),
+    email: r.email.trim().toLowerCase(),
+    guardian_name: r.guardian_name?.trim() || null,
+    parent_phone: r.parent_phone?.trim() || null,
+  }));
+
+  const { data, error } = await sb
+    .from('students')
+    .upsert(cleanRows, { onConflict: 'roll_number' })
+    .select();
+  if (error) throw error;
+
+  // Optionally set initial total_fee for imported rows that included a fee amount
+  const feeByRoll = new Map(rows.filter((r) => Number(r.total_fee) > 0).map((r) => [r.roll_number.trim(), Number(r.total_fee)]));
+  if (feeByRoll.size > 0 && Array.isArray(data)) {
+    const { data: userRes } = await sb.auth.getUser();
+    const uid = userRes?.user?.id || null;
+    const feeRows = data
+      .filter((s) => feeByRoll.has(s.roll_number))
+      .map((s) => ({
+        student_id: s.id,
+        total_fee: feeByRoll.get(s.roll_number),
+        academic_year: '2026-27',
+        updated_by: uid,
+      }));
+    if (feeRows.length > 0) {
+      await sb.from('fee_records').upsert(feeRows, { onConflict: 'student_id' });
+    }
+  }
+  return data || [];
+}
+
+// ---- TIMETABLE ----
+export async function listTimetable() {
+  const sb = getSupabase();
+  const { data, error } = await sb
+    .from('timetable')
+    .select('*')
+    .order('student_class', { ascending: true })
+    .order('period_time', { ascending: true })
+    .limit(300);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createTimetableSlot({ student_class, section, day_of_week, period_time, subject, teacher_name }) {
+  const sb = getSupabase();
+  const { data: userRes } = await sb.auth.getUser();
+  const { data, error } = await sb
+    .from('timetable')
+    .insert([{
+      student_class,
+      section: section || 'A',
+      day_of_week,
+      period_time: period_time.trim(),
+      subject: subject.trim(),
+      teacher_name: teacher_name?.trim() || null,
+      created_by: userRes?.user?.id || null,
+    }])
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteTimetableSlot(id) {
+  const sb = getSupabase();
+  const { error } = await sb.from('timetable').delete().eq('id', id);
+  if (error) throw error;
+}
+
+// ---- HOMEWORK & ASSIGNMENTS ----
+export async function listHomework() {
+  const sb = getSupabase();
+  const { data, error } = await sb
+    .from('homework')
+    .select('*')
+    .order('due_date', { ascending: true })
+    .limit(150);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createHomework({ student_class, section, subject, title, description, due_date }) {
+  const sb = getSupabase();
+  const { data: userRes } = await sb.auth.getUser();
+  const { data, error } = await sb
+    .from('homework')
+    .insert([{
+      student_class,
+      section: section || 'A',
+      subject: subject.trim(),
+      title: title.trim(),
+      description: description.trim(),
+      due_date,
+      created_by: userRes?.user?.id || null,
+    }])
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteHomework(id) {
+  const sb = getSupabase();
+  const { error } = await sb.from('homework').delete().eq('id', id);
+  if (error) throw error;
+}
