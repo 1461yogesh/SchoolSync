@@ -1,7 +1,7 @@
 import { ENV } from './env.js';
 
 export const APP_NAME = 'SchoolSync';
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.1.0';
 
 export const SUPABASE_CONFIG = {
   url: (typeof window !== 'undefined' && window.SCHOOLSYNC_SUPABASE_URL) || ENV.SUPABASE_URL || 'https://YOUR_PROJECT_ID.supabase.co',

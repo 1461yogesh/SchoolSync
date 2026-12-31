@@ -336,16 +336,146 @@ tr:last-child td { border-bottom: none; }
   border-radius: 10px;
 }
 
-@media (max-width: 860px) {
+/* Mobile Topbar & Slide-Out Left Drawer */
+.mobile-topbar {
+  display: none;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+.hamburger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.hamburger-btn:active { transform: scale(0.96); }
+.mobile-top-center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.mobile-top-brand { font-size: 0.72rem; font-weight: 700; color: var(--primary); text-transform: uppercase; letter-spacing: 0.04em; }
+.mobile-top-title { font-size: 1rem; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.sidebar-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.drawer-close-btn {
+  display: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(2px);
+  z-index: 75;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+.sidebar-backdrop.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.nav-item svg { flex-shrink: 0; opacity: 0.85; }
+.nav-item.active svg { opacity: 1; }
+body.drawer-open { overflow: hidden; }
+
+.table-wrap { -webkit-overflow-scrolling: touch; }
+th { white-space: nowrap; }
+
+.quick-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.quick-search-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+@media (max-width: 900px) {
   .dash-layout { grid-template-columns: 1fr; }
-  .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
-  .nav-menu { flex-direction: row; flex-wrap: wrap; }
-  .nav-item { width: auto; }
+  .mobile-topbar { display: flex; }
+  .drawer-close-btn { display: inline-flex; }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 282px;
+    max-width: 85vw;
+    z-index: 80;
+    transform: translateX(-105%);
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    overflow-y: auto;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+    border-right: 1px solid var(--border);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .dash-main { padding: 16px 14px 28px; }
+  .dash-head { margin-bottom: 14px; }
+  .dash-head h1 { font-size: 1.3rem; }
+  .kpi-row { grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+  .kpi { padding: 13px 14px; }
+  .kpi-value { font-size: 1.28rem; }
+  .card { padding: 15px; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .nav-item { padding: 12px 13px; font-size: 0.96rem; }
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 36px; padding: 7px 12px; }
+  .field input, .field select, .field textarea { font-size: 16px; min-height: 42px; }
+  .toast-stack { left: 12px; right: 12px; bottom: 12px; }
+  .toast { text-align: center; }
+  .modal { padding: 16px; max-height: 92vh; }
 }
 
 @media print {
-  .sidebar, .dash-head, .no-print, .toast-stack { display: none !important; }
+  .sidebar, .sidebar-backdrop, .mobile-topbar, .dash-head, .no-print, .toast-stack { display: none !important; }
   .dash-layout { display: block; }
   .dash-main { padding: 0; max-width: 100%; }
   .modal-backdrop { position: static; background: none; padding: 0; }

@@ -89,6 +89,26 @@ function populateStaticDropdowns() {
   document.getElementById('hwDue').value = new Date(Date.now() + 2 * 86400 * 1000).toISOString().slice(0, 10);
 }
 
+function openDrawer() {
+  const sb = document.getElementById('appSidebar');
+  const bd = document.getElementById('sidebarBackdrop');
+  const btn = document.getElementById('menuToggleBtn');
+  sb?.classList.add('open');
+  bd?.classList.add('show');
+  document.body.classList.add('drawer-open');
+  btn?.setAttribute('aria-expanded', 'true');
+}
+
+function closeDrawer() {
+  const sb = document.getElementById('appSidebar');
+  const bd = document.getElementById('sidebarBackdrop');
+  const btn = document.getElementById('menuToggleBtn');
+  sb?.classList.remove('open');
+  bd?.classList.remove('show');
+  document.body.classList.remove('drawer-open');
+  btn?.setAttribute('aria-expanded', 'false');
+}
+
 function switchView(viewName) {
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === viewName));
   document.querySelectorAll('main .panel[id^="view-"]').forEach((sec) => {
@@ -105,7 +125,12 @@ function switchView(viewName) {
     admin: 'Admin Control Center',
     settings: 'Account & Settings',
   };
-  document.getElementById('viewTitle').textContent = titles[viewName] || 'Dashboard';
+  const label = titles[viewName] || 'Dashboard';
+  document.getElementById('viewTitle').textContent = label;
+  const mobileTitle = document.getElementById('mobileViewTitle');
+  if (mobileTitle) mobileTitle.textContent = label;
+  closeDrawer();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function applyRoleVisibility() {
@@ -118,6 +143,8 @@ function applyRoleVisibility() {
   document.getElementById('viewSubtitle').textContent = `Signed in as ${ROLE_LABELS[role] || role}`;
 
   document.getElementById('navStudents').hidden = !isStaff();
+  document.getElementById('openQuickSearchBtn').hidden = !isStaff();
+  document.getElementById('mobileQuickSearchBtn').hidden = !isStaff();
   document.getElementById('navAdmin').hidden = !isAdmin();
   document.getElementById('feeStaffControls').hidden = !isStaff();
   document.getElementById('attStaffCard').hidden = !isStaff();
@@ -644,7 +671,77 @@ function openReportCardPrint(studentId) {
   `);
 }
 
+function renderQuickSearch(query = '') {
+  const box = document.getElementById('quickSearchResults');
+  const q = query.trim().toLowerCase();
+  const hits = state.students.filter((s) =>
+    !q || `${s.full_name} ${s.roll_number} ${s.student_class} ${s.guardian_name || ''}`.toLowerCase().includes(q)
+  ).slice(0, 12);
+
+  box.innerHTML = hits.length === 0
+    ? '<p class="muted small">No matching students found.</p>'
+    : hits.map((s) => {
+        const fs = computeFeeStatus(s.fee);
+        return `
+          <div class="quick-search-item">
+            <div>
+              <strong>${escapeHtml(s.full_name)}</strong> <span class="small muted">(${escapeHtml(s.roll_number)})</span>
+              <div class="small muted">${escapeHtml(s.student_class)}-${escapeHtml(s.section)} &bull; Fee: ${fs.status} (${formatCurrency(fs.pending)} due)</div>
+            </div>
+            <div class="row-gap">
+              <button type="button" class="btn btn-outline btn-sm" data-qs-report="${escapeHtml(s.id)}">Report Card</button>
+              <button type="button" class="btn btn-primary btn-sm" data-edit-student="${escapeHtml(s.id)}">Edit</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+}
+
 function bindEvents() {
+  // Mobile Slide-Out Left Drawer
+  document.getElementById('menuToggleBtn').addEventListener('click', openDrawer);
+  document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
+  document.getElementById('sidebarBackdrop').addEventListener('click', closeDrawer);
+
+  // Touch swipe-left to close drawer cleanly on mobile
+  let touchStartX = 0;
+  const sidebarEl = document.getElementById('appSidebar');
+  sidebarEl.addEventListener('touchstart', (e) => { touchStartX = e.touches[0].clientX; }, { passive: true });
+  sidebarEl.addEventListener('touchend', (e) => {
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    if (dx < -55) closeDrawer();
+  }, { passive: true });
+
+  // Quick Search Modal (Button + Ctrl/Cmd+K)
+  const openQuickSearch = () => {
+    if (!isStaff()) return;
+    document.getElementById('quickSearchBackdrop').hidden = false;
+    const inp = document.getElementById('quickSearchInput');
+    inp.value = '';
+    renderQuickSearch('');
+    setTimeout(() => inp.focus(), 40);
+  };
+  document.getElementById('openQuickSearchBtn').addEventListener('click', openQuickSearch);
+  document.getElementById('mobileQuickSearchBtn').addEventListener('click', openQuickSearch);
+  document.getElementById('closeQuickSearchBtn').addEventListener('click', () => {
+    document.getElementById('quickSearchBackdrop').hidden = true;
+  });
+  document.getElementById('quickSearchInput').addEventListener('input', (e) => renderQuickSearch(e.target.value));
+
+  // Global Keyboard Shortcuts (Escape closes drawer/modals; Ctrl+K opens Quick Search)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeDrawer();
+      document.getElementById('studentModalBackdrop').hidden = true;
+      document.getElementById('printModalBackdrop').hidden = true;
+      document.getElementById('quickSearchBackdrop').hidden = true;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && isStaff()) {
+      e.preventDefault();
+      openQuickSearch();
+    }
+  });
+
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
@@ -720,8 +817,15 @@ function bindEvents() {
       catch { showToast('Copy failed.', 'error'); }
       return;
     }
+    const qsReport = e.target.dataset?.qsReport;
+    if (qsReport) {
+      document.getElementById('quickSearchBackdrop').hidden = true;
+      openReportCardPrint(qsReport);
+      return;
+    }
     const editId = e.target.dataset?.editStudent;
     if (editId) {
+      document.getElementById('quickSearchBackdrop').hidden = true;
       const s = state.students.find((x) => x.id === editId);
       if (s) openModal(s);
     }
