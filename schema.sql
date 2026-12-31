@@ -1,5 +1,5 @@
 -- ============================================================
--- SchoolSync v2.0 — Hardened Supabase PostgreSQL Schema
+-- SchoolSync v2.2 — Hardened Supabase PostgreSQL Schema
 -- 4-Role School ERP (Single Admin, Teacher, Student, Parent)
 -- Security Hardening:
 --   * Partial unique index + advisory lock enforcing 1 Admin only
@@ -628,6 +628,8 @@ BEGIN
 
   SELECT role INTO v_role FROM public.profiles WHERE id = v_uid;
 
+  PERFORM set_config('schoolsync.allow_paid_update', 'true', true);
+
   INSERT INTO public.fee_records (student_id, total_fee, paid_amount, updated_by)
   VALUES (p_student_id, p_amount, 0, v_uid)
   ON CONFLICT (student_id) DO NOTHING;
@@ -799,6 +801,35 @@ DROP TRIGGER IF EXISTS audit_homework ON public.homework;
 CREATE TRIGGER audit_homework AFTER INSERT OR DELETE ON public.homework
   FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
+-- H. Protect fee_records.paid_amount from direct tampering (must go through record_fee_payment() RPC)
+CREATE OR REPLACE FUNCTION public.protect_fee_paid_amount()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF current_setting('schoolsync.allow_paid_update', true) = 'true' THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' AND COALESCE(NEW.paid_amount, 0) <> 0 THEN
+    RAISE EXCEPTION 'Direct paid_amount insertion is forbidden. Use record_fee_payment().';
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND NEW.paid_amount IS DISTINCT FROM OLD.paid_amount THEN
+    RAISE EXCEPTION 'Direct paid_amount modification is forbidden. Use record_fee_payment().';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_fee_paid_amount ON public.fee_records;
+CREATE TRIGGER trg_protect_fee_paid_amount
+  BEFORE INSERT OR UPDATE ON public.fee_records
+  FOR EACH ROW EXECUTE FUNCTION public.protect_fee_paid_amount();
+
 -- ============================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ============================================================
@@ -858,8 +889,15 @@ DROP POLICY IF EXISTS "fee_records_select" ON public.fee_records;
 CREATE POLICY "fee_records_select" ON public.fee_records FOR SELECT
   USING (public.can_view_student(student_id));
 DROP POLICY IF EXISTS "fee_records_staff_all" ON public.fee_records;
-CREATE POLICY "fee_records_staff_all" ON public.fee_records FOR ALL
+DROP POLICY IF EXISTS "fee_records_staff_insert" ON public.fee_records;
+CREATE POLICY "fee_records_staff_insert" ON public.fee_records FOR INSERT
+  WITH CHECK (public.is_staff());
+DROP POLICY IF EXISTS "fee_records_staff_update" ON public.fee_records;
+CREATE POLICY "fee_records_staff_update" ON public.fee_records FOR UPDATE
   USING (public.is_staff()) WITH CHECK (public.is_staff());
+DROP POLICY IF EXISTS "fee_records_admin_delete" ON public.fee_records;
+CREATE POLICY "fee_records_admin_delete" ON public.fee_records FOR DELETE
+  USING (public.is_admin());
 
 -- 8. fee_payments (IMMUTABLE append-only: INSERT & SELECT only, no UPDATE/DELETE)
 ALTER TABLE public.fee_payments ENABLE ROW LEVEL SECURITY;
@@ -867,8 +905,7 @@ DROP POLICY IF EXISTS "fee_payments_select" ON public.fee_payments;
 CREATE POLICY "fee_payments_select" ON public.fee_payments FOR SELECT
   USING (public.can_view_student(student_id));
 DROP POLICY IF EXISTS "fee_payments_staff_insert" ON public.fee_payments;
-CREATE POLICY "fee_payments_staff_insert" ON public.fee_payments FOR INSERT
-  WITH CHECK (public.is_staff());
+-- Strict ledger integrity: direct INSERT/UPDATE/DELETE blocked; all payments must go through record_fee_payment() RPC.
 
 -- 9. attendance
 ALTER TABLE public.attendance ENABLE ROW LEVEL SECURITY;
@@ -903,7 +940,11 @@ CREATE POLICY "notices_select" ON public.notices FOR SELECT
   );
 DROP POLICY IF EXISTS "notices_staff_write" ON public.notices;
 CREATE POLICY "notices_staff_write" ON public.notices FOR INSERT
-  WITH CHECK (public.is_staff());
+  WITH CHECK (
+    public.is_staff()
+    AND author_role = public.get_my_role()
+    AND (created_by IS NULL OR created_by = auth.uid())
+  );
 DROP POLICY IF EXISTS "notices_staff_delete" ON public.notices;
 CREATE POLICY "notices_staff_delete" ON public.notices FOR DELETE
   USING (public.is_admin() OR created_by = auth.uid());
@@ -965,7 +1006,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.approved_teachers,
   public.fee_records, public.attendance, public.exam_marks,
   public.notices, public.timetable, public.homework TO authenticated;
 -- Immutable append-only tables: SELECT & INSERT only
-GRANT SELECT, INSERT ON public.fee_payments TO authenticated;
+GRANT SELECT ON public.fee_payments TO authenticated;
 GRANT SELECT ON public.activity_logs TO authenticated;
 
 -- Revoke PUBLIC/anon execute on ALL SECURITY DEFINER functions before granting to authenticated
@@ -983,6 +1024,7 @@ REVOKE ALL ON FUNCTION public.link_parent_to_student(TEXT, TEXT) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.record_fee_payment(UUID, NUMERIC, TEXT, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.revoke_teacher_role(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.log_audit_event() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.protect_fee_paid_amount() FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.get_my_role() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_staff() TO authenticated;

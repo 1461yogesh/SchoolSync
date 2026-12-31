@@ -39,7 +39,6 @@ export async function createStudent(payload) {
     await upsertFeeRecord({
       student_id: data.id,
       total_fee: Number(payload.total_fee),
-      paid_amount: 0,
       due_date: payload.due_date || null,
       academic_year: payload.academic_year || '2026-27',
     });
@@ -342,15 +341,28 @@ export async function bulkImportStudents(rows) {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('No valid student rows found.');
   if (rows.length > 200) throw new Error('Maximum 200 students can be imported at once.');
 
-  const cleanRows = rows.map((r) => ({
-    full_name: r.full_name.trim(),
-    roll_number: r.roll_number.trim(),
-    student_class: r.student_class.trim(),
-    section: (r.section || 'A').trim().toUpperCase(),
-    email: r.email.trim().toLowerCase(),
-    guardian_name: r.guardian_name?.trim() || null,
-    parent_phone: r.parent_phone?.trim() || null,
-  }));
+  // Deduplicate by roll_number & email within the same CSV batch to prevent PostgreSQL ON CONFLICT collision
+  const seenRolls = new Set();
+  const seenEmails = new Set();
+  const cleanRows = [];
+  for (const r of rows) {
+    const roll = String(r.roll_number || '').trim();
+    const email = String(r.email || '').trim().toLowerCase();
+    const rollKey = roll.toUpperCase();
+    if (!roll || !email || !email.includes('@') || seenRolls.has(rollKey) || seenEmails.has(email)) continue;
+    seenRolls.add(rollKey);
+    seenEmails.add(email);
+    cleanRows.push({
+      full_name: String(r.full_name || '').trim(),
+      roll_number: roll,
+      student_class: String(r.student_class || '').trim(),
+      section: (String(r.section || 'A')).trim().toUpperCase().slice(0, 10),
+      email,
+      guardian_name: r.guardian_name?.trim() || null,
+      parent_phone: r.parent_phone?.trim() || null,
+    });
+  }
+  if (cleanRows.length === 0) throw new Error('No unique valid student rows found.');
 
   const { data, error } = await sb
     .from('students')

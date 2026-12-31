@@ -468,7 +468,7 @@ function renderFees() {
           <td><strong>${formatCurrency(p.amount)}</strong></td>
           <td>${escapeHtml(p.payment_mode)}</td>
           <td>${escapeHtml(p.remarks || '—')}</td>
-          <td><button type="button" class="btn btn-outline btn-sm" data-print-receipt="${p.id}">Print Receipt</button></td>
+          <td><button type="button" class="btn btn-outline btn-sm" data-print-receipt="${escapeHtml(p.id)}">Print Receipt</button></td>
         </tr>
       `).join('');
 }
@@ -489,7 +489,7 @@ function renderAttendance() {
               <td>${escapeHtml(s.roll_number)}</td>
               <td>${escapeHtml(s.full_name)} (${escapeHtml(s.section)})</td>
               <td>
-                <select class="att-status-select" data-student-id="${s.id}" style="padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);">
+                <select class="att-status-select" data-student-id="${escapeHtml(s.id)}" style="padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);">
                   <option value="Present" ${st === 'Present' ? 'selected' : ''}>Present</option>
                   <option value="Absent" ${st === 'Absent' ? 'selected' : ''}>Absent</option>
                   <option value="Late" ${st === 'Late' ? 'selected' : ''}>Late</option>
@@ -530,7 +530,7 @@ function renderMarks() {
             <td><strong>${m.marks_obtained}</strong> / ${m.max_marks}</td>
             <td>${pct}% (<strong>${computeGrade(pct)}</strong>)</td>
             <td>${escapeHtml(m.remarks || '—')}</td>
-            <td>${isStaff() ? `<button type="button" class="btn btn-ghost btn-sm" data-del-mark="${m.id}">Delete</button>` : '—'}</td>
+            <td>${isStaff() ? `<button type="button" class="btn btn-ghost btn-sm" data-del-mark="${escapeHtml(m.id)}">Delete</button>` : '—'}</td>
           </tr>
         `;
       }).join('');
@@ -544,14 +544,14 @@ function renderNotices() {
         <article class="card">
           <div class="row-between">
             <div>
-              <span class="badge badge-${n.author_role}">${escapeHtml(n.author_role)}</span>
+              <span class="badge badge-${escapeHtml(n.author_role)}">${escapeHtml(n.author_role)}</span>
               <span class="badge badge-neutral">${escapeHtml(n.target_class === 'ALL' ? 'All Classes' : n.target_class)}</span>
             </div>
             <span class="small muted">${formatDate(n.created_at)}</span>
           </div>
           <h3>${escapeHtml(n.title)}</h3>
           <p style="margin:0 0 8px;">${escapeHtml(n.body)}</p>
-          ${isStaff() ? `<button type="button" class="btn btn-ghost btn-sm" data-del-notice="${n.id}">Delete</button>` : ''}
+          ${isStaff() ? `<button type="button" class="btn btn-ghost btn-sm" data-del-notice="${escapeHtml(n.id)}">Delete</button>` : ''}
         </article>
       `).join('');
 }
@@ -564,7 +564,7 @@ function renderAdminPanel() {
           <td>${escapeHtml(t.email)}<div class="small muted">${escapeHtml(t.full_name || '')}</div></td>
           <td>${escapeHtml(t.subject || '—')}</td>
           <td><span class="badge badge-${t.claimed ? 'success' : 'warning'}">${t.claimed ? 'Claimed' : 'Pending'}</span></td>
-          <td><button type="button" class="btn btn-ghost btn-sm" data-del-approved="${t.id}">Remove</button></td>
+          <td><button type="button" class="btn btn-ghost btn-sm" data-del-approved="${escapeHtml(t.id)}">Remove</button></td>
         </tr>
       `).join('');
 
@@ -809,70 +809,73 @@ function bindEvents() {
     }
   });
 
-  // Delegated table clicks
+  // Delegated table clicks (uses closest() so nested icons/spans never miss a tap)
   document.addEventListener('click', async (e) => {
-    const copyVal = e.target.dataset?.copyText;
-    if (copyVal) {
-      try { await copyToClipboard(copyVal); showToast('Copied to clipboard!', 'success'); }
+    const targetBtn = e.target.closest('button[data-copy-text], button[data-qs-report], button[data-edit-student], button[data-del-student], button[data-print-receipt], button[data-del-mark], button[data-del-notice], button[data-del-tt], button[data-del-hw], button[data-del-approved], button[data-del-code], button[data-revoke-teacher]');
+    if (!targetBtn) return;
+    const ds = targetBtn.dataset;
+
+    if (ds.copyText) {
+      try { await copyToClipboard(ds.copyText); showToast('Copied to clipboard!', 'success'); }
       catch { showToast('Copy failed.', 'error'); }
       return;
     }
-    const qsReport = e.target.dataset?.qsReport;
-    if (qsReport) {
+    if (ds.qsReport) {
       document.getElementById('quickSearchBackdrop').hidden = true;
-      openReportCardPrint(qsReport);
+      openReportCardPrint(ds.qsReport);
       return;
     }
-    const editId = e.target.dataset?.editStudent;
-    if (editId) {
+    if (ds.editStudent) {
       document.getElementById('quickSearchBackdrop').hidden = true;
-      const s = state.students.find((x) => x.id === editId);
+      const s = state.students.find((x) => x.id === ds.editStudent);
       if (s) openModal(s);
+      return;
     }
-    const delId = e.target.dataset?.delStudent;
-    if (delId && confirm('Delete this student record permanently?')) {
-      try { await deleteStudent(delId); showToast('Student deleted.', 'success'); await refreshAllData(); }
+    if (ds.delStudent && confirm('Delete this student record permanently?')) {
+      try { await deleteStudent(ds.delStudent); showToast('Student deleted.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
+      return;
     }
-    const recId = e.target.dataset?.printReceipt;
-    if (recId) openReceiptPrint(recId);
-
-    const delMark = e.target.dataset?.delMark;
-    if (delMark) {
-      try { await deleteExamMark(delMark); showToast('Mark deleted.', 'success'); await refreshAllData(); }
+    if (ds.printReceipt) { openReceiptPrint(ds.printReceipt); return; }
+    if (ds.delMark) {
+      try { await deleteExamMark(ds.delMark); showToast('Mark deleted.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
+      return;
     }
-    const delNotice = e.target.dataset?.delNotice;
-    if (delNotice) {
-      try { await deleteNotice(delNotice); showToast('Notice deleted.', 'success'); await refreshAllData(); }
+    if (ds.delNotice) {
+      try { await deleteNotice(ds.delNotice); showToast('Notice deleted.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
+      return;
     }
-    const delTt = e.target.dataset?.delTt;
-    if (delTt) {
-      try { await deleteTimetableSlot(delTt); showToast('Period removed.', 'success'); await refreshAllData(); }
+    if (ds.delTt) {
+      try { await deleteTimetableSlot(ds.delTt); showToast('Period removed.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
+      return;
     }
-    const delHw = e.target.dataset?.delHw;
-    if (delHw) {
-      try { await deleteHomework(delHw); showToast('Homework deleted.', 'success'); await refreshAllData(); }
+    if (ds.delHw) {
+      try { await deleteHomework(ds.delHw); showToast('Homework deleted.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
+      return;
     }
-    const delApp = e.target.dataset?.delApproved;
-    if (delApp) {
-      try { await deleteApprovedTeacher(delApp); showToast('Removed.', 'success'); await refreshAllData(); }
+    if (ds.delApproved) {
+      try { await deleteApprovedTeacher(ds.delApproved); showToast('Removed.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
+      return;
     }
-    const delCode = e.target.dataset?.delCode;
-    if (delCode) {
-      try { await deleteTeacherInviteCode(delCode); showToast('Invite code removed.', 'success'); await refreshAllData(); }
+    if (ds.delCode) {
+      try { await deleteTeacherInviteCode(ds.delCode); showToast('Invite code removed.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
+      return;
     }
-    const revTeach = e.target.dataset?.revokeTeacher;
-    if (revTeach && confirm('Revoke Teacher access for this user? They will lose all staff privileges immediately.')) {
-      try { await revokeTeacherRole(revTeach); showToast('Teacher access revoked.', 'success'); await refreshAllData(); }
+    if (ds.revokeTeacher && confirm('Revoke Teacher access for this user? They will lose all staff privileges immediately.')) {
+      try { await revokeTeacherRole(ds.revokeTeacher); showToast('Teacher access revoked.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
     }
   });
+
+  // Network resilience: notify cleanly on offline/online transitions
+  window.addEventListener('offline', () => showToast('You are offline. Live changes require an internet connection.', 'error'));
+  window.addEventListener('online', () => { showToast('Back online! Syncing data...', 'success'); refreshAllData(); });
 
   // Fees
   document.getElementById('setFeeForm').addEventListener('submit', async (e) => {

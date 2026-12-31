@@ -29,19 +29,27 @@
     </div>
   </div>
   <script type="module">
-    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { initTheme, showAlert, hideAlert, setButtonLoading, createRateLimiter } from '../js/utils.js';
     import { sendPasswordReset } from '../js/auth.js';
     initTheme();
     const alertBox = document.getElementById('fpAlert');
     const btn = document.getElementById('fpBtn');
+    const resetLimiter = createRateLimiter(3, 15000);
     document.getElementById('fpForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       hideAlert(alertBox);
+      const gate = resetLimiter.check();
+      if (!gate.allowed) {
+        showAlert(alertBox, `Too many reset requests. Please wait ${gate.waitSeconds}s.`, 'error');
+        return;
+      }
       setButtonLoading(btn, true, 'Sending...');
       try {
         await sendPasswordReset(document.getElementById('fpEmail').value);
-        showAlert(alertBox, 'Password reset email sent! Check your inbox and spam folder.', 'success');
+        resetLimiter.recordFailure();
+        showAlert(alertBox, 'If an account matches that email, a password reset link has been sent. Check your inbox and spam folder.', 'success');
       } catch (err) {
+        resetLimiter.recordFailure();
         showAlert(alertBox, err.message || 'Could not send reset email.', 'error');
       } finally {
         setButtonLoading(btn, false);

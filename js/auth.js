@@ -29,12 +29,21 @@ export async function requireAuth() {
     window.location.replace(routeUrl('login/'));
     return null;
   }
-  // Auto-promote if email was pre-approved as teacher after signup
+  // Auto-promote if email was pre-approved or if a pending teacher invite code was saved during signup
   const sb = getSupabase();
   try {
     await sb.rpc('claim_teacher_if_preapproved');
   } catch {
     // Non-fatal
+  }
+  const pendingCode = sessionStorage.getItem('schoolsync_pending_teacher_code');
+  if (pendingCode) {
+    sessionStorage.removeItem('schoolsync_pending_teacher_code');
+    try {
+      await sb.rpc('claim_teacher_with_code', { p_code: pendingCode });
+    } catch {
+      // Non-fatal; user can re-enter code in Settings
+    }
   }
   const profile = await getMyProfile();
   if (!profile) {
@@ -204,7 +213,13 @@ export async function updateUserPassword(newPassword) {
 }
 
 export async function signOutUser() {
-  const sb = getSupabase();
-  await sb.auth.signOut();
-  window.location.replace(routeUrl('login/'));
+  try {
+    const sb = getSupabase();
+    await sb.auth.signOut();
+  } catch {
+    // Always clear session redirect even if network drops
+  } finally {
+    sessionStorage.removeItem('schoolsync_pending_teacher_code');
+    window.location.replace(routeUrl('login/'));
+  }
 }
