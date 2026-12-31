@@ -201,7 +201,7 @@ export async function listNotices() {
     .from('notices')
     .select('*, students(full_name, roll_number)')
     .order('created_at', { ascending: false })
-    .limit(60);
+    .limit(150);
   if (error) throw error;
   return data || [];
 }
@@ -325,7 +325,14 @@ export async function listActivityLogs() {
     .from('activity_logs')
     .select('*')
     .order('created_at', { ascending: false })
-    .limit(60);
+    .limit(150);
   if (error) throw error;
   return data || [];
+}
+
+export async function revokeTeacherRole(userId) {
+  const sb = getSupabase();
+  const { data, error } = await sb.rpc('revoke_teacher_role', { p_user_id: userId });
+  if (error) throw error;
+  return data;
 }

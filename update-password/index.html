@@ -33,7 +33,7 @@
     </div>
   </div>
   <script type="module">
-    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { initTheme, showAlert, hideAlert, setButtonLoading, validateStrongPassword } from '../js/utils.js';
     import { updateUserPassword } from '../js/auth.js';
     import { routeUrl } from '../js/config.js';
     initTheme();
@@ -44,6 +44,11 @@
       hideAlert(alertBox);
       const p1 = document.getElementById('upPass').value;
       const p2 = document.getElementById('upConfirm').value;
+      const pwCheck = validateStrongPassword(p1);
+      if (!pwCheck.ok) {
+        showAlert(alertBox, pwCheck.message, 'error');
+        return;
+      }
       if (p1 !== p2) {
         showAlert(alertBox, 'Passwords do not match.', 'error');
         return;

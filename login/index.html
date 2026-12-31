@@ -38,7 +38,7 @@
           <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Enter your password">
         </div>
         <div class="row-between">
-          <span id="roleHint" class="small muted">Logging in as <strong>Student</strong></span>
+          <span class="small muted">Logging in as <strong id="roleHintLabel">Student</strong></span>
           <a href="../forgot-password/" class="link small">Forgot password?</a>
         </div>
         <button type="submit" id="loginBtn" class="btn btn-primary btn-full">Sign In as Student</button>
@@ -55,7 +55,7 @@
   </div>
 
   <script type="module">
-    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { initTheme, showAlert, hideAlert, setButtonLoading, createRateLimiter } from '../js/utils.js';
     import { redirectIfAuthenticated, signInWithRole, signInWithGoogle } from '../js/auth.js';
     import { routeUrl, ROLE_LABELS, isSupabaseConfigured } from '../js/config.js';
 
@@ -65,10 +65,11 @@
     let selectedRole = 'student';
     const alertBox = document.getElementById('loginAlert');
     const loginBtn = document.getElementById('loginBtn');
-    const roleHint = document.getElementById('roleHint');
+    const roleHintLabel = document.getElementById('roleHintLabel');
+    const loginLimiter = createRateLimiter(5, 5000);
 
     if (!isSupabaseConfigured()) {
-      showAlert(alertBox, 'Supabase is not configured yet. Add your URL and Anon Key in .env and run node build-env.mjs.', 'warning');
+      showAlert(alertBox, 'Supabase is not configured yet. Add your URL and Anon Key in Netlify Environment Variables and redeploy.', 'warning');
     }
 
     document.querySelectorAll('#loginRoleTabs .role-tab').forEach((btn) => {
@@ -78,7 +79,7 @@
         selectedRole = btn.dataset.role;
         const label = ROLE_LABELS[selectedRole] || selectedRole;
         loginBtn.textContent = `Sign In as ${label}`;
-        roleHint.innerHTML = `Logging in as <strong>${label}</strong>`;
+        roleHintLabel.textContent = label;
         hideAlert(alertBox);
       });
     });
@@ -86,6 +87,11 @@
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       hideAlert(alertBox);
+      const gate = loginLimiter.check();
+      if (!gate.allowed) {
+        showAlert(alertBox, `Too many failed login attempts. Please wait ${gate.waitSeconds}s before retrying.`, 'warning');
+        return;
+      }
       setButtonLoading(loginBtn, true, 'Verifying role...');
       try {
         await signInWithRole(
@@ -93,8 +99,10 @@
           document.getElementById('loginPassword').value,
           selectedRole
         );
+        loginLimiter.reset();
         window.location.replace(routeUrl('dashboard/'));
       } catch (err) {
+        loginLimiter.recordFailure();
         showAlert(alertBox, err.message || 'Login failed.', 'error');
         setButtonLoading(loginBtn, false);
         loginBtn.textContent = `Sign In as ${ROLE_LABELS[selectedRole]}`;

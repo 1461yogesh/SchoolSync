@@ -1,7 +1,8 @@
 import { SCHOOL_CLASSES, SCHOOL_SECTIONS, PAYMENT_MODES, ROLE_LABELS } from './config.js';
 import {
-  escapeHtml, formatCurrency, formatDate, computeFeeStatus, computeGrade,
-  generateInviteCode, setButtonLoading, showToast, initTheme, toggleTheme,
+  escapeHtml, formatCurrency, formatDate, formatDateTime, computeFeeStatus, computeGrade,
+  generateInviteCode, createRateLimiter, copyToClipboard, validateStrongPassword, toSafeCsv, downloadFile, setupIdleTimeout,
+  setButtonLoading, showToast, initTheme, toggleTheme,
 } from './utils.js';
 import { requireAuth, signOutUser, updateUserPassword, claimTeacherWithCode, claimInitialAdmin } from './auth.js';
 import {
@@ -13,10 +14,14 @@ import {
   linkParentToStudent,
   listApprovedTeachers, addApprovedTeacher, deleteApprovedTeacher,
   listTeacherInviteCodes, createTeacherInviteCode, deleteTeacherInviteCode,
-  listStaffProfiles, listActivityLogs,
+  listStaffProfiles, listActivityLogs, revokeTeacherRole,
 } from './api.js';
 
 initTheme();
+
+let refreshSeq = 0;
+const codeLimiter = createRateLimiter(5, 5000);
+const parentLinkLimiter = createRateLimiter(5, 5000);
 
 const state = {
   profile: null,
@@ -112,6 +117,7 @@ function applyRoleVisibility() {
 }
 
 async function refreshAllData() {
+  const reqId = ++refreshSeq;
   try {
     const [students, payments, attendance, marks, notices] = await Promise.all([
       listStudents(),
@@ -120,6 +126,7 @@ async function refreshAllData() {
       listMarks(),
       listNotices(),
     ]);
+    if (reqId !== refreshSeq) return;
     state.students = students;
     state.payments = payments;
     state.attendance = attendance;
@@ -252,12 +259,12 @@ function renderStudentsTable() {
         <td>${escapeHtml(s.full_name)}<div class="small muted">${escapeHtml(s.email)}</div></td>
         <td>${escapeHtml(s.student_class)} (${escapeHtml(s.section)})</td>
         <td>${escapeHtml(s.guardian_name || '—')}<div class="small muted">${escapeHtml(s.parent_phone || '')}</div></td>
-        <td><code>${escapeHtml(s.parent_link_code)}</code></td>
+        <td><code>${escapeHtml(s.parent_link_code)}</code> <button type="button" class="btn btn-ghost btn-sm" data-copy-text="${escapeHtml(s.parent_link_code)}">Copy</button></td>
         <td><span class="badge badge-${fs.badge}">${fs.status}</span><div class="small muted">Due: ${formatCurrency(fs.pending)}</div></td>
         <td>
           <div class="row-gap">
-            <button type="button" class="btn btn-outline btn-sm" data-edit-student="${s.id}">Edit</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-del-student="${s.id}">Delete</button>
+            <button type="button" class="btn btn-outline btn-sm" data-edit-student="${escapeHtml(s.id)}">Edit</button>
+            ${isAdmin() ? `<button type="button" class="btn btn-ghost btn-sm" data-del-student="${escapeHtml(s.id)}">Delete</button>` : ''}
           </div>
         </td>
       </tr>
@@ -397,29 +404,46 @@ function renderAdminPanel() {
 
   document.getElementById('inviteCodesBody').innerHTML = state.inviteCodes.length === 0
     ? '<tr><td colspan="4" class="muted">No invite codes yet.</td></tr>'
-    : state.inviteCodes.map((c) => `
+    : state.inviteCodes.map((c) => {
+        const expired = c.expires_at && new Date(c.expires_at) < new Date();
+        const statusLabel = c.used_by ? 'Used' : expired ? 'Expired' : 'Active';
+        const statusCls = c.used_by ? 'neutral' : expired ? 'danger' : 'success';
+        const expText = c.expires_at ? `Exp: ${formatDate(c.expires_at)}` : 'No expiry';
+        return `
         <tr>
-          <td><code>${escapeHtml(c.code)}</code></td>
-          <td>${escapeHtml(c.label || '—')}</td>
-          <td><span class="badge badge-${c.used_by ? 'neutral' : 'success'}">${c.used_by ? 'Used' : 'Active'}</span></td>
-          <td><button type="button" class="btn btn-ghost btn-sm" data-del-code="${c.id}">Remove</button></td>
-        </tr>
-      `).join('');
+          <td><code>${escapeHtml(c.code)}</code> <button type="button" class="btn btn-ghost btn-sm" data-copy-text="${escapeHtml(c.code)}">Copy</button></td>
+          <td>${escapeHtml(c.label || '—')}<div class="small muted">${expText}</div></td>
+          <td><span class="badge badge-${statusCls}">${statusLabel}</span></td>
+          <td><button type="button" class="btn btn-ghost btn-sm" data-del-code="${escapeHtml(c.id)}">Remove</button></td>
+        </tr>`;
+      }).join('');
 
   document.getElementById('usersTableBody').innerHTML = state.users.map((u) => `
     <tr>
       <td>${escapeHtml(u.full_name)}</td>
       <td>${escapeHtml(u.email)}</td>
-      <td><span class="badge badge-${u.role}">${escapeHtml(u.role)}</span></td>
+      <td><span class="badge badge-${escapeHtml(u.role)}">${escapeHtml(u.role)}</span></td>
       <td>${formatDate(u.created_at)}</td>
+      <td>${u.role === 'teacher' ? `<button type="button" class="btn btn-ghost btn-sm" data-revoke-teacher="${escapeHtml(u.id)}">Revoke</button>` : '—'}</td>
     </tr>
   `).join('');
 
-  document.getElementById('logsTableBody').innerHTML = state.logs.length === 0
-    ? '<tr><td colspan="4" class="muted">No logs yet.</td></tr>'
-    : state.logs.map((l) => `
+  renderAuditLogs();
+}
+
+function renderAuditLogs() {
+  const q = (document.getElementById('auditSearchInput')?.value || '').trim().toLowerCase();
+  const cat = document.getElementById('auditActionFilter')?.value || '';
+  const filtered = state.logs.filter((l) => {
+    const matchCat = !cat || String(l.action || '').toUpperCase().includes(cat);
+    const matchQ = !q || `${l.action} ${l.details || ''} ${l.actor_role || ''}`.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+  document.getElementById('logsTableBody').innerHTML = filtered.length === 0
+    ? '<tr><td colspan="4" class="muted">No matching audit logs.</td></tr>'
+    : filtered.map((l) => `
         <tr>
-          <td>${formatDate(l.created_at)}</td>
+          <td class="small">${formatDateTime(l.created_at)}</td>
           <td><span class="badge badge-neutral">${escapeHtml(l.actor_role || 'system')}</span></td>
           <td><code>${escapeHtml(l.action)}</code></td>
           <td>${escapeHtml(l.details || '')}</td>
@@ -551,6 +575,12 @@ function bindEvents() {
 
   // Delegated table clicks
   document.addEventListener('click', async (e) => {
+    const copyVal = e.target.dataset?.copyText;
+    if (copyVal) {
+      try { await copyToClipboard(copyVal); showToast('Copied to clipboard!', 'success'); }
+      catch { showToast('Copy failed.', 'error'); }
+      return;
+    }
     const editId = e.target.dataset?.editStudent;
     if (editId) {
       const s = state.students.find((x) => x.id === editId);
@@ -582,6 +612,11 @@ function bindEvents() {
     const delCode = e.target.dataset?.delCode;
     if (delCode) {
       try { await deleteTeacherInviteCode(delCode); showToast('Invite code removed.', 'success'); await refreshAllData(); }
+      catch (err) { showToast(err.message, 'error'); }
+    }
+    const revTeach = e.target.dataset?.revokeTeacher;
+    if (revTeach && confirm('Revoke Teacher access for this user? They will lose all staff privileges immediately.')) {
+      try { await revokeTeacherRole(revTeach); showToast('Teacher access revoked.', 'success'); await refreshAllData(); }
       catch (err) { showToast(err.message, 'error'); }
     }
   });
@@ -643,6 +678,12 @@ function bindEvents() {
   // Marks & Report Card
   document.getElementById('addMarkForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const obt = Number(document.getElementById('markObtainedInput').value);
+    const mx = Number(document.getElementById('markMaxInput').value);
+    if (!Number.isFinite(obt) || !Number.isFinite(mx) || obt < 0 || mx <= 0 || obt > mx) {
+      showToast('Marks obtained must be between 0 and Max Marks.', 'error');
+      return;
+    }
     const btn = document.getElementById('addMarkBtn');
     setButtonLoading(btn, true, 'Saving...');
     try {
@@ -690,6 +731,8 @@ function bindEvents() {
   // Parent Link
   document.getElementById('parentLinkForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const gate = parentLinkLimiter.check();
+    if (!gate.allowed) { showToast(`Too many attempts. Wait ${gate.waitSeconds}s.`, 'error'); return; }
     const btn = document.getElementById('linkBtn');
     setButtonLoading(btn, true, 'Linking...');
     try {
@@ -697,10 +740,11 @@ function bindEvents() {
         document.getElementById('linkRoll').value,
         document.getElementById('linkCode').value
       );
+      parentLinkLimiter.reset();
       showToast(`Linked to ${res.student_name}!`, 'success');
       document.getElementById('parentLinkForm').reset();
       await refreshAllData();
-    } catch (err) { showToast(err.message, 'error'); }
+    } catch (err) { parentLinkLimiter.recordFailure(); showToast(err.message, 'error'); }
     finally { setButtonLoading(btn, false); }
   });
 
@@ -731,9 +775,12 @@ function bindEvents() {
     const btn = document.getElementById('createCodeBtn');
     setButtonLoading(btn, true, 'Saving...');
     try {
+      const hrs = Number(document.getElementById('invExpirySelect').value || 0);
+      const expires_at = hrs > 0 ? new Date(Date.now() + hrs * 3600 * 1000).toISOString() : null;
       await createTeacherInviteCode({
         code: document.getElementById('invCodeInput').value,
         label: document.getElementById('invLabelInput').value,
+        expires_at,
       });
       showToast('Secret Teacher Invite Code created!', 'success');
       document.getElementById('invLabelInput').value = '';
@@ -743,13 +790,76 @@ function bindEvents() {
     finally { setButtonLoading(btn, false); }
   });
 
+  // Admin Audit Filters & Safe CSV/JSON Backups
+  document.getElementById('auditSearchInput').addEventListener('input', renderAuditLogs);
+  document.getElementById('auditActionFilter').addEventListener('change', renderAuditLogs);
+
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  document.getElementById('exportStudentsCsvBtn').addEventListener('click', () => {
+    const csv = toSafeCsv(
+      ['Roll Number', 'Full Name', 'Class', 'Section', 'Email', 'Guardian', 'Phone', 'Total Fee', 'Paid', 'Pending', 'Fee Status'],
+      state.students.map((s) => {
+        const fs = computeFeeStatus(s.fee);
+        return [s.roll_number, s.full_name, s.student_class, s.section, s.email, s.guardian_name || '', s.parent_phone || '', fs.total, fs.paid, fs.pending, fs.status];
+      })
+    );
+    downloadFile(`schoolsync-students-${stamp()}.csv`, csv, 'text/csv;charset=utf-8');
+    showToast('Students CSV exported!', 'success');
+  });
+
+  document.getElementById('exportPaymentsCsvBtn').addEventListener('click', () => {
+    const csv = toSafeCsv(
+      ['Receipt No', 'Date', 'Student', 'Roll Number', 'Amount', 'Mode', 'Remarks'],
+      state.payments.map((p) => [p.receipt_no, formatDateTime(p.paid_at), p.students?.full_name || '', p.students?.roll_number || '', p.amount, p.payment_mode, p.remarks || ''])
+    );
+    downloadFile(`schoolsync-fee-ledger-${stamp()}.csv`, csv, 'text/csv;charset=utf-8');
+    showToast('Fee Ledger CSV exported!', 'success');
+  });
+
+  document.getElementById('exportMarksCsvBtn').addEventListener('click', () => {
+    const csv = toSafeCsv(
+      ['Student', 'Roll Number', 'Exam', 'Subject', 'Marks Obtained', 'Max Marks', 'Remarks'],
+      state.marks.map((m) => [m.students?.full_name || '', m.students?.roll_number || '', m.exam_name, m.subject, m.marks_obtained, m.max_marks, m.remarks || ''])
+    );
+    downloadFile(`schoolsync-marks-${stamp()}.csv`, csv, 'text/csv;charset=utf-8');
+    showToast('Exam Marks CSV exported!', 'success');
+  });
+
+  document.getElementById('exportLogsCsvBtn').addEventListener('click', () => {
+    const csv = toSafeCsv(
+      ['Timestamp', 'Role', 'Action', 'Details'],
+      state.logs.map((l) => [l.created_at, l.actor_role || 'system', l.action, l.details || ''])
+    );
+    downloadFile(`schoolsync-audit-logs-${stamp()}.csv`, csv, 'text/csv;charset=utf-8');
+    showToast('Audit Logs CSV exported!', 'success');
+  });
+
+  document.getElementById('exportFullBackupBtn').addEventListener('click', () => {
+    const snapshot = {
+      exported_at: new Date().toISOString(),
+      version: '1.2.0',
+      students: state.students,
+      fee_payments: state.payments,
+      attendance: state.attendance,
+      exam_marks: state.marks,
+      notices: state.notices,
+      users: state.users,
+      audit_logs: state.logs,
+    };
+    downloadFile(`schoolsync-full-backup-${stamp()}.json`, JSON.stringify(snapshot, null, 2), 'application/json;charset=utf-8');
+    showToast('Full school backup downloaded!', 'success');
+  });
+
   // Settings
   document.getElementById('changePassForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const newPw = document.getElementById('newPassInput').value;
+    const pwCheck = validateStrongPassword(newPw);
+    if (!pwCheck.ok) { showToast(pwCheck.message, 'error'); return; }
     const btn = document.getElementById('changePassBtn');
     setButtonLoading(btn, true, 'Updating...');
     try {
-      await updateUserPassword(document.getElementById('newPassInput').value);
+      await updateUserPassword(newPw);
       showToast('Password updated!', 'success');
       document.getElementById('changePassForm').reset();
     } catch (err) { showToast(err.message, 'error'); }
@@ -758,13 +868,16 @@ function bindEvents() {
 
   document.getElementById('claimTeacherForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const gate = codeLimiter.check();
+    if (!gate.allowed) { showToast(`Too many attempts. Wait ${gate.waitSeconds}s.`, 'error'); return; }
     const btn = document.getElementById('claimCodeBtn');
     setButtonLoading(btn, true, 'Verifying...');
     try {
       await claimTeacherWithCode(document.getElementById('claimCodeInput').value);
+      codeLimiter.reset();
       showToast('Teacher role activated! Reloading...', 'success');
       setTimeout(() => window.location.reload(), 900);
-    } catch (err) { showToast(err.message, 'error'); }
+    } catch (err) { codeLimiter.recordFailure(); showToast(err.message, 'error'); }
     finally { setButtonLoading(btn, false); }
   });
 

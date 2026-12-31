@@ -364,6 +364,15 @@
                   <input type="text" id="invLabelInput" placeholder="Math Dept Teacher">
                 </div>
               </div>
+              <div class="field">
+                <label for="invExpirySelect">Code Expiry</label>
+                <select id="invExpirySelect">
+                  <option value="24">24 Hours</option>
+                  <option value="168" selected>7 Days (Recommended)</option>
+                  <option value="720">30 Days</option>
+                  <option value="0">Never Expires</option>
+                </select>
+              </div>
               <div class="row-gap">
                 <button type="button" id="genCodeBtn" class="btn btn-outline btn-sm">Generate Random Code</button>
                 <button type="submit" id="createCodeBtn" class="btn btn-primary btn-sm">Save Invite Code</button>
@@ -382,17 +391,43 @@
           <h3>Registered Users &amp; Roles</h3>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Action</th></tr></thead>
               <tbody id="usersTableBody"></tbody>
             </table>
           </div>
         </div>
 
         <div class="card">
-          <h3>Audit Activity Logs</h3>
+          <h3>Data Backup &amp; Safe CSV Export</h3>
+          <p class="muted small">Download formula-injection-safe CSV spreadsheets or a complete timestamped JSON snapshot of your school database.</p>
+          <div class="row-gap" style="flex-wrap:wrap;margin-top:8px;">
+            <button type="button" id="exportStudentsCsvBtn" class="btn btn-outline btn-sm">Export Students CSV</button>
+            <button type="button" id="exportPaymentsCsvBtn" class="btn btn-outline btn-sm">Export Fee Ledger CSV</button>
+            <button type="button" id="exportMarksCsvBtn" class="btn btn-outline btn-sm">Export Marks CSV</button>
+            <button type="button" id="exportLogsCsvBtn" class="btn btn-outline btn-sm">Export Audit Logs CSV</button>
+            <button type="button" id="exportFullBackupBtn" class="btn btn-primary btn-sm">Download Full JSON Backup</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin:0;">Tamper-Proof Audit Logs</h3>
+            <div class="row-gap">
+              <input type="search" id="auditSearchInput" placeholder="Search logs..." style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+              <select id="auditActionFilter" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+                <option value="">All Actions</option>
+                <option value="STUDENT">Students</option>
+                <option value="FEE">Fees &amp; Payments</option>
+                <option value="EXAM_MARKS">Exam Marks</option>
+                <option value="TEACHER">Teacher Roles &amp; Invites</option>
+                <option value="NOTICE">Notices</option>
+                <option value="ADMIN">Admin</option>
+              </select>
+            </div>
+          </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Time</th><th>Role</th><th>Action</th><th>Details</th></tr></thead>
+              <thead><tr><th>Timestamp</th><th>Role</th><th>Action</th><th>Details</th></tr></thead>
               <tbody id="logsTableBody"></tbody>
             </table>
           </div>

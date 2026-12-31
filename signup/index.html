@@ -126,7 +126,7 @@
 
   <script type="module">
     import { SCHOOL_CLASSES, SCHOOL_SECTIONS, routeUrl } from '../js/config.js';
-    import { initTheme, showAlert, hideAlert, setButtonLoading } from '../js/utils.js';
+    import { initTheme, showAlert, hideAlert, setButtonLoading, validateStrongPassword } from '../js/utils.js';
     import { redirectIfAuthenticated, signUpStudent, signUpParent, signUpTeacher } from '../js/auth.js';
 
     initTheme();
@@ -167,6 +167,8 @@
     forms.student.addEventListener('submit', async (e) => {
       e.preventDefault();
       hideAlert(alertBox);
+      const pwCheck = validateStrongPassword(document.getElementById('stPassword').value);
+      if (!pwCheck.ok) { showAlert(alertBox, pwCheck.message, 'error'); return; }
       const btn = document.getElementById('stSubmitBtn');
       setButtonLoading(btn, true, 'Creating Student Account...');
       try {
@@ -196,6 +198,8 @@
     forms.parent.addEventListener('submit', async (e) => {
       e.preventDefault();
       hideAlert(alertBox);
+      const pwCheck = validateStrongPassword(document.getElementById('paPassword').value);
+      if (!pwCheck.ok) { showAlert(alertBox, pwCheck.message, 'error'); return; }
       const btn = document.getElementById('paSubmitBtn');
       setButtonLoading(btn, true, 'Creating Parent Account...');
       try {
@@ -221,6 +225,8 @@
     forms.teacher.addEventListener('submit', async (e) => {
       e.preventDefault();
       hideAlert(alertBox);
+      const pwCheck = validateStrongPassword(document.getElementById('tcPassword').value);
+      if (!pwCheck.ok) { showAlert(alertBox, pwCheck.message, 'error'); return; }
       const btn = document.getElementById('tcSubmitBtn');
       setButtonLoading(btn, true, 'Verifying & Activating...');
       try {
